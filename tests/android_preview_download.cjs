@@ -27,10 +27,15 @@ async function check(server,rows,expected,stale=false){
 (async()=>{
  await check(new Error('offline'),new Error('rate limited'),floor,true);
  await check({available:false},[],floor,true);
- await check({...floor,version_code:11},[release(31),release(30)],{version_code:31,download_url:release(31).assets[0].browser_download_url});
- await check(floor,[release(20),release(19)],floor);
- await check(floor,[{...release(99),prerelease:true},{...release(98),draft:true}],floor);
- const invalid=release(100);invalid.assets[0].browser_download_url='https://example.com/evil.apk';
+ const current=floor.version_code;
+ assert(Number.isSafeInteger(current)&&current>2&&current<2099999990);
+ const newer=release(current+1);
+ const old=release(current-1);
+ const oldServer={...floor,version_code:current-1,download_url:old.assets[0].browser_download_url};
+ await check(oldServer,[newer,release(current)],{version_code:current+1,download_url:newer.assets[0].browser_download_url});
+ await check(floor,[old,release(current-2)],floor);
+ await check(floor,[{...release(current+2),prerelease:true},{...release(current+3),draft:true}],floor);
+ const invalid=release(current+4);invalid.assets[0].browser_download_url='https://example.com/evil.apk';
  await check({available:false},[invalid],floor,true);
  console.log('Verified stable fallback, direct public catalog, monotonic build and hostile URL tests: PASS');
 })().catch(e=>{console.error(e);process.exitCode=1;});
