@@ -46,3 +46,10 @@ assert(root.innerHTML.includes('Đơn hàng làng chài')&&root.innerHTML.includ
 vm.runInContext("fishingView.shopTab='receipts'; renderFishing()",ctx);
 assert(root.innerHTML.includes('Chưa có giao dịch.'));
 console.log('Shop categories, cosmetic purchase, market and receipts: PASS');
+
+vm.runInContext("fishingView.section='collection'; fishingView.collectionFilter='missing'; renderFishing()",ctx);
+assert(root.innerHTML.includes('Không có loài phù hợp bộ lọc.'));
+vm.runInContext("fishingView.collectionFilter='seen'; renderFishing()",ctx);
+assert(root.innerHTML.includes('Cá lòng tong'));
+assert(root.innerHTML.indexOf('data-fish-play')<root.innerHTML.indexOf('class="fish-fight"'));
+assert(source.includes("fresh=await api('/api/fishing')"));

@@ -247,7 +247,7 @@ assert.equal(fishingPhase(castFixture,3500),'bite');
 assert.equal(fishingPhase(castFixture,3501),'idle');
 const fishingNative=read('mobile/src/FishingScreen.js');
 assert(chat.includes("tab==='fishing'&&<FishingScreen invoke={invoke}"));
-assert(fishingNative.includes("const path='/api/fishing'")&&fishingNative.includes("request('reel',{token:data.cast.token})"));
+assert(fishingNative.includes("const path='/api/fishing'")&&fishingNative.includes("request('reel',{token:dataRef.current.cast.token})"));
 assert(fishingNative.includes('sub.remove()')&&fishingNative.includes('clearInterval(timerRef.current)'));
 assert(fishingNative.includes('setPhase(next)'));
 console.log('Fishing native timer boundaries, shared server API and cleanup: PASS');
@@ -288,3 +288,7 @@ assert(fishingNative.includes("readOnly?undefined:body||{}"));
 const sharedClient=read('mobile/src/client.js');
 assert(sharedClient.includes("verb !== 'GET' && verb !== 'HEAD'")&&sharedClient.includes('body: hasBody ? JSON.stringify(data) : undefined'));
 console.log('Native GET/HEAD requests omit request bodies across the app: PASS');
+
+assert(fishingNative.includes("const latest=fishingPhase(dataRef.current")&&fishingNative.includes("fresh=await invoke('/api/fishing')"));
+assert(fishingNative.indexOf("  <Button title={busy?'Đang xử lý…':phase")<fishingNative.indexOf("  {fight&&<View"));
+assert(fishingNative.includes('collectionFilter')&&fishingNative.includes('guideDismissed'));
