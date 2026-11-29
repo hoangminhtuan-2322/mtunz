@@ -12,11 +12,11 @@ def test_fishing_game_round_trip(monkeypatch):
     assert admin.get('/api/fishing').status_code==403
     now=[1800000000000]
     monkeypatch.setattr(game,'clock_ms',lambda:now[0])
-    monkeypatch.setattr(game,'weighted_fish',lambda level,lake:game.FISH[0])
+    monkeypatch.setattr(game,'weighted_fish',lambda level,lake,bait,weather:game.FISH[0])
     s=a.get('/api/fishing').json()
     assert s['level']==1 and s['coins']==0 and len(s['rods'])==10
-    assert len(s['fish'])==22 and not s['bag']
-    assert len(s['lakes'])==3 and s['lake']=='quiet'
+    assert len(s['fish'])==40 and not s['bag']
+    assert len(s['lakes'])==5 and s['lake']=='quiet'
     assert a.post('/api/fishing/lake',json={'lake':'ocean'}).status_code==409
     assert abs(sum(f['chance'] for f in s['fish'])-100)<0.1
     assert a.post('/api/fishing/upgrade',json={'level':2}).status_code==409
@@ -65,7 +65,19 @@ def test_fishing_game_round_trip(monkeypatch):
     assert s['level']==2 and s['coins']==20
     s=a.post('/api/fishing/daily').json()
     assert s['coins']==120 and s['daily']['claimed']
+    assert s['perfect_count']==10 and s['records']['minnow']>0
     assert a.post('/api/fishing/daily').status_code==409
+    s=a.post('/api/fishing/achievement',json={'achievement':'first'}).json()
+    assert s['earned']==20 and s['coins']==140
+    assert a.post('/api/fishing/achievement',json={'achievement':'first'}).status_code==409
+    s=a.post('/api/fishing/bait',json={'bait':'herbal'}).json()
+    assert s['coins']==60 and s['bait']=='herbal'
+    assert a.post('/api/fishing/bait',json={'bait':'herbal'}).json()['coins']==60
+    assert a.post('/api/fishing/bait',json={'bait':'glow'}).status_code==409
+    cast=a.post('/api/fishing/cast').json()['cast']
+    assert a.post('/api/fishing/bait',json={'bait':'classic'}).status_code==409
+    assert a.post('/api/fishing/cancel').json()['cast'] is None
+    assert a.post('/api/fishing/reel',json={'token':cast['token']}).status_code==409
     assert a.get('/api/fishing/ranking').json()['ranking'][0]['name']=='Bạn'
     now[0]+=86400000
     assert a.get('/api/fishing').json()['daily']['caught']==0
@@ -76,3 +88,15 @@ def test_fishing_weighted_pool_unlocks_by_rod():
             for _ in range(50):
                 fish=game.weighted_fish(level,lake['id'])
                 assert fish[4]<=level and fish[0] in game.HABITATS[lake['id']]
+
+def test_fishing_catalog_full_coverage_and_weather():
+    assert len({f[0] for f in game.FISH})==40
+    assert set.union(*game.HABITATS.values())=={f[0] for f in game.FISH}
+    for lake in game.LAKES:
+        for level in range(lake['unlock'],11):
+            for bait in game.BAITS:
+                for weather in game.WEATHERS:
+                    pool=game.weighted_pool(level,lake['id'],bait['id'],weather['id'])
+                    assert pool and all(w>0 and f[4]<=level for f,w in pool)
+    assert game.fight_target('quiet','minnow')<game.fight_target('quiet','gold')
+    assert game.weather_for(0,'quiet')!=game.weather_for(7200000,'quiet')
