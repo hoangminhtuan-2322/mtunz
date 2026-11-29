@@ -89,6 +89,14 @@ GEAR = (
     {'id':'deep','name':'Bộ biển sâu','price':1800,'unlock':9,'window_ms':600,'tension_reduction':16,'description':'Phù hợp các loài khó kéo.'},
 )
 GEAR_BY_ID={g['id']:g for g in GEAR}
+TANK_THEMES=(
+    {'id':'river','name':'Vườn thủy sinh','unlock':1},
+    {'id':'coral','name':'Rạn san hô','unlock':4},
+    {'id':'sunset','name':'Hoàng hôn','unlock':6},
+    {'id':'stellar','name':'Thiên hà','unlock':9},
+)
+def tank_capacity(level):
+    return 3+int(level>=4)+int(level>=7)+int(level>=10)
 WEEKLY=(('catch','Câu 25 cá',25,150,'weekly_count'),('perfect','5 lượt kéo hoàn hảo',5,75,'weekly_perfect'))
 def weekly_data(row,now):
     period=week_key(now)
@@ -179,6 +187,8 @@ def data_for(row,now):
             'gear':row['gear'],'gear_catalog':GEAR,'owned_gear':json.loads(row['owned_gear']),
             'relaxed':bool(row['relaxed']),'weekly':weekly_data(row,now),
             'journal':json.loads(row['journal']),
+            'aquarium':{'fish':json.loads(row['tank_fish']),'theme':row['tank_theme'],
+                        'capacity':tank_capacity(row['level']),'themes':TANK_THEMES},
             'achievements':achievement_data(row,collection),
             'daily':{'caught':row['daily_count'] if row['daily_day']==today else 0,
                      'claimed':bool(row['daily_claimed']) if row['daily_day']==today else False,'target':10,'reward':100},
@@ -203,6 +213,11 @@ class Gear(BaseModel):
 class Weekly(BaseModel):
     mission:str=Field(min_length=1,max_length=16)
     period:str=Field(min_length=10,max_length=10)
+class AquariumFish(BaseModel):
+    fish_id:str=Field(min_length=1,max_length=40)
+    displayed:bool
+class AquariumTheme(BaseModel):
+    theme:str=Field(min_length=1,max_length=16)
 class Relaxed(BaseModel):
     enabled:bool
 class Upgrade(BaseModel):
@@ -238,6 +253,7 @@ def install(core):
             'weekly_period':"TEXT NOT NULL DEFAULT ''",'weekly_count':'INTEGER NOT NULL DEFAULT 0',
             'weekly_perfect':'INTEGER NOT NULL DEFAULT 0','weekly_claimed':"TEXT NOT NULL DEFAULT '[]'",
             'journal':"TEXT NOT NULL DEFAULT '[]'",
+            'tank_fish':"TEXT NOT NULL DEFAULT '[]'",'tank_theme':"TEXT NOT NULL DEFAULT 'river'",
         }.items():
             if name not in columns:
                 c.execute('ALTER TABLE fishing_players ADD COLUMN '+name+' '+definition)
@@ -275,6 +291,31 @@ def install(core):
             c.execute('UPDATE fishing_players SET bait=?,owned_baits=?,coins=coins-? WHERE user_id=?',
                       (body.bait,json.dumps(owned),price,uid))
             return state(c,uid,now)
+    @app.post('/api/fishing/aquarium/fish')
+    def fishing_aquarium_fish(request:Request,body:AquariumFish):
+        uid=user(request,'aquarium-fish')
+        with db() as c:
+            row=lock(c,uid);collection=json.loads(row['collection']);fish=json.loads(row['tank_fish'])
+            if body.displayed:
+                if not collection.get(body.fish_id) or not any(f[0]==body.fish_id for f in FISH):
+                    raise HTTPException(409,'Hãy khám phá loài cá trước.')
+                if body.fish_id not in fish:
+                    if len(fish)>=tank_capacity(row['level']):
+                        raise HTTPException(409,'Bể đã đầy. Bỏ một loài hoặc nâng cấp cần câu.')
+                    fish.append(body.fish_id)
+            elif body.fish_id in fish:fish.remove(body.fish_id)
+            c.execute('UPDATE fishing_players SET tank_fish=? WHERE user_id=?',(json.dumps(fish),uid))
+            return state(c,uid,clock_ms())
+    @app.post('/api/fishing/aquarium/theme')
+    def fishing_aquarium_theme(request:Request,body:AquariumTheme):
+        uid=user(request,'aquarium-theme')
+        theme=next((theme for theme in TANK_THEMES if theme['id']==body.theme),None)
+        if not theme:raise HTTPException(404,'Không có cảnh nền này.')
+        with db() as c:
+            row=lock(c,uid)
+            if row['level']<theme['unlock']:raise HTTPException(409,'Chưa mở khóa cảnh nền.')
+            c.execute('UPDATE fishing_players SET tank_theme=? WHERE user_id=?',(body.theme,uid))
+            return state(c,uid,clock_ms())
     @app.post('/api/fishing/gear')
     def fishing_gear(request:Request,body:Gear):
         uid=user(request,'gear')

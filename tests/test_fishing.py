@@ -67,6 +67,15 @@ def test_fishing_game_round_trip(monkeypatch):
     assert s['coins']==120 and s['daily']['claimed']
     assert s['perfect_count']==10 and s['records']['minnow']>0
     assert len(s['journal'])==10 and s['journal'][0]['fish_id']=='minnow'
+    assert s['aquarium']['capacity']==3 and s['aquarium']['fish']==[]
+    display={'fish_id':'minnow','displayed':True}
+    assert b.post('/api/fishing/aquarium/fish',json=display).status_code==409
+    s=a.post('/api/fishing/aquarium/fish',json=display).json()
+    assert s['aquarium']['fish']==['minnow'] and s['collection']=={'minnow':10} and s['bag']=={}
+    assert a.post('/api/fishing/aquarium/fish',json=display).json()['aquarium']['fish']==['minnow']
+    assert a.post('/api/fishing/aquarium/theme',json={'theme':'stellar'}).status_code==409
+    assert a.post('/api/fishing/aquarium/fish',json={'fish_id':'minnow','displayed':False}).json()['aquarium']['fish']==[]
+    assert a.post('/api/fishing/aquarium/fish',json=display).status_code==200
     weekly={m['id']:m for m in s['weekly']}
     assert weekly['perfect']['ready'] and weekly['perfect']['progress']==10
     assert not weekly['catch']['ready']
@@ -121,3 +130,7 @@ def test_fishing_catalog_full_coverage_and_weather():
                     assert pool and all(w>0 and f[4]<=level for f,w in pool)
     assert game.fight_target('quiet','minnow')<game.fight_target('quiet','gold')
     assert game.weather_for(0,'quiet')!=game.weather_for(7200000,'quiet')
+
+def test_aquarium_capacity_progression():
+    assert [game.tank_capacity(level) for level in (1,4,7,10)]==[3,4,5,6]
+    assert len({theme['id'] for theme in game.TANK_THEMES})==4
