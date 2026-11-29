@@ -28,6 +28,7 @@
       "icon": "./assets/icon.png"
     },
     "plugins": [
+      "./plugins/withFishingRefresh",
       "expo-secure-store",
       [
         "expo-image-picker",

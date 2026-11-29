@@ -273,3 +273,9 @@ console.log('Fishing equipment, weekly award scope, journal, accessible timing a
 assert(fishingNative.includes("request('aquarium/fish'")&&fishingNative.includes("request('aquarium/theme'"));
 assert(fishingNative.includes('useNativeDriver:true')&&fishingNative.includes('isReduceMotionEnabled()')&&fishingNative.includes('loop.stop()'));
 console.log('Aquarium native animation and motion lifecycle: PASS');
+
+assert(fishingNative.includes('useGameRefresh(refresh)')&&fishingNative.includes('module.setTarget(0)')&&fishingNative.includes('WaterMotion'));
+assert(fishingNative.includes("request('boss',{boss:b.id})")&&fishingNative.includes("request('mastery',{lake:m.id})"));
+assert(cfg.plugins.includes('./plugins/withFishingRefresh'));
+assert(read('mobile/plugins/FishingRefreshModule.java').includes('preferredRefreshRate=selected')&&read('mobile/plugins/FishingRefreshModule.java').includes('preferredRefreshRate=savedRate'));
+console.log('High-refresh window hint, native water animation and boss controls: PASS');
