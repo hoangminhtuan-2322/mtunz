@@ -13,7 +13,7 @@ const fixture={coins:200,level:2,caught:1,bag:{minnow:1},collection:{minnow:1},c
  gear:'basic',gear_catalog:[{id:'basic',name:'Dây cơ bản',price:0,unlock:1,description:'Khởi đầu'},{id:'float',name:'Phao nhạy',price:100,unlock:2,description:'450 ms'}],owned_gear:['basic'],relaxed:true,
  records:{minnow:200},perfect_count:1,achievements:[{id:'first',name:'Cá đầu tiên',target:1,reward:20,progress:1,ready:true,claimed:false}],
  weekly:[{id:'perfect',name:'5 lượt kéo hoàn hảo',target:5,reward:75,progress:5,ready:true,claimed:false,period:'2026-11-23'}],
- journal:[{fish_id:'minnow',grams:200,at:1795900000000,lake:'quiet',perfect:true}],daily:{caught:1,target:10,reward:100,claimed:false},
+ aquarium:{fish:['minnow'],theme:'river',capacity:3,themes:[{id:'river',name:'Vườn thủy sinh',unlock:1}]},journal:[{fish_id:'minnow',grams:200,at:1795900000000,lake:'quiet',perfect:true}],daily:{caught:1,target:10,reward:100,claimed:false},
  fish:[{id:'minnow',name:'Cá lòng tong',rarity:'common',value:8,unlock:1,emoji:'🐟',chance:100}],rods:[{level:1,name:'Cần tre',price:0},{level:2,name:'Cần gỗ',price:60,window_bonus_ms:120,tension_penalty:38}]};
 ctx.fixture=fixture;
 vm.runInContext("fishingView.data=fixture; fishingView.owner=7; fishingView.section='shop'; renderFishing()",ctx);
@@ -28,3 +28,8 @@ assert(root.innerHTML.includes('Cá lòng tong')&&root.innerHTML.includes('0.20 
 assert.equal(vm.runInContext("fishingPhase({cast:{stage:'fight',bite_at:100,expires_at:300}},99)",ctx),'fight_wait');
 assert.equal(vm.runInContext("fishingPhase({cast:{stage:'fight',bite_at:100,expires_at:300}},100)",ctx),'fight_pull');
 console.log('Fishing web render, equipment, weekly claim, journal, relaxed mode and fight phase: PASS');
+
+vm.runInContext("fishingView.section='aquarium'; renderFishing()",ctx);
+assert(root.innerHTML.includes('tank-swimmer-0')&&root.innerHTML.includes('data-displayed="false"'));
+assert(root.innerHTML.includes('1/3'));
+console.log('Aquarium render and display controls: PASS');

@@ -269,3 +269,7 @@ assert(fishingNative.includes("request('gear',{gear:g.id})")&&fishingNative.incl
 assert(fishingNative.includes("request('relaxed',{enabled:!data.relaxed})")&&fishingNative.includes('data.journal.map'));
 assert(fishingNative.includes('Vibration.cancel()')&&fishingNative.includes('hapticsRef.current&&foreground.current'));
 console.log('Fishing equipment, weekly award scope, journal, accessible timing and opt-in haptics: PASS');
+
+assert(fishingNative.includes("request('aquarium/fish'")&&fishingNative.includes("request('aquarium/theme'"));
+assert(fishingNative.includes('useNativeDriver:true')&&fishingNative.includes('isReduceMotionEnabled()')&&fishingNative.includes('loop.stop()'));
+console.log('Aquarium native animation and motion lifecycle: PASS');
