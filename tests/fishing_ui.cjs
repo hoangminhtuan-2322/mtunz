@@ -1,0 +1,30 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const source=fs.readFileSync('static/fishing.js','utf8');
+const root={innerHTML:'',querySelector(){return null;},querySelectorAll(){return [];},closest(){return null;}};
+const ctx={document:{hidden:false,getElementById:()=>root,addEventListener(){}},
+ state:{user:{id:7,is_admin:false},tab:'fishing'},esc:String,Date,Math,Number,clearInterval,setInterval};
+vm.createContext(ctx);vm.runInContext(source,ctx);
+const fixture={coins:200,level:2,caught:1,bag:{minnow:1},collection:{minnow:1},cast:null,
+ lake:'quiet',lakes:[{id:'quiet',name:'Hồ Tĩnh Lặng',unlock:1,description:'Hồ đầu tiên'}],streak:1,best_streak:1,
+ weather:{id:'clear',name:'Trời trong',description:'Cân bằng'},bait:'classic',baits:[{id:'classic',name:'Mồi cổ điển',price:0,unlock:1,description:'Cơ bản'}],owned_baits:['classic'],
+ gear:'basic',gear_catalog:[{id:'basic',name:'Dây cơ bản',price:0,unlock:1,description:'Khởi đầu'},{id:'float',name:'Phao nhạy',price:100,unlock:2,description:'450 ms'}],owned_gear:['basic'],relaxed:true,
+ records:{minnow:200},perfect_count:1,achievements:[{id:'first',name:'Cá đầu tiên',target:1,reward:20,progress:1,ready:true,claimed:false}],
+ weekly:[{id:'perfect',name:'5 lượt kéo hoàn hảo',target:5,reward:75,progress:5,ready:true,claimed:false,period:'2026-11-23'}],
+ journal:[{fish_id:'minnow',grams:200,at:1795900000000,lake:'quiet',perfect:true}],daily:{caught:1,target:10,reward:100,claimed:false},
+ fish:[{id:'minnow',name:'Cá lòng tong',rarity:'common',value:8,unlock:1,emoji:'🐟',chance:100}],rods:[{level:1,name:'Cần tre',price:0},{level:2,name:'Cần gỗ',price:60,window_bonus_ms:120,tension_penalty:38}]};
+ctx.fixture=fixture;
+vm.runInContext("fishingView.data=fixture; fishingView.owner=7; fishingView.section='shop'; renderFishing()",ctx);
+assert(root.innerHTML.includes('Phao nhạy'));
+assert(root.innerHTML.includes('data-gear="float"'));
+assert(root.innerHTML.includes('Thư giãn: bật'));
+vm.runInContext("fishingView.section='awards'; renderFishing()",ctx);
+assert(root.innerHTML.includes('data-period="2026-11-23"'));
+assert(root.innerHTML.includes('data-achievement="first"'));
+vm.runInContext("fishingView.section='journal'; renderFishing()",ctx);
+assert(root.innerHTML.includes('Cá lòng tong')&&root.innerHTML.includes('0.20 kg'));
+assert.equal(vm.runInContext("fishingPhase({cast:{stage:'fight',bite_at:100,expires_at:300}},99)",ctx),'fight_wait');
+assert.equal(vm.runInContext("fishingPhase({cast:{stage:'fight',bite_at:100,expires_at:300}},100)",ctx),'fight_pull');
+console.log('Fishing web render, equipment, weekly claim, journal, relaxed mode and fight phase: PASS');

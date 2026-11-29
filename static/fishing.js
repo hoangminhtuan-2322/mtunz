@@ -113,7 +113,7 @@ function renderFishing(){
  if(scroll)scroll.scrollTop=top;
  paintFishingClock();
 }
-document.addEventListener('visibilitychange',()=>{if(document.hidden){clearInterval(fishingView.timer);fishingView.timer=null;}else if(fishingActive()){void fishingRequest('read');syncFishingTimer();}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){clearInterval(fishingView.timer);fishingView.timer=null;try{void fishingView.audio?.suspend().catch(()=>{});}catch{}}else if(fishingActive()){if(fishingView.sound){try{void fishingView.audio?.resume().catch(()=>{});}catch{}}fishingView.lastPhase=fishingPhase(fishingView.data,fishingClock());void fishingRequest('read');syncFishingTimer();}});
 document.addEventListener('click',event=>{
  const root=fishingActive();if(!root)return;
  const b=event.target.closest('button');if(!b||!root.contains(b)||b.disabled)return;

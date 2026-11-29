@@ -13,7 +13,8 @@
         "POST_NOTIFICATIONS",
         "RECORD_AUDIO",
         "CAMERA",
-        "MODIFY_AUDIO_SETTINGS"
+        "MODIFY_AUDIO_SETTINGS",
+        "VIBRATE"
       ],
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
