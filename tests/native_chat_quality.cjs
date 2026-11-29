@@ -237,3 +237,54 @@ assert(chat.includes("onLongPress={()=>confirmDeleteConversation({scope:'group',
 assert(chat.includes("invoke('/api/chat/hide','POST'"));
 assert(chat.includes("data.type==='private-messages-hidden'")&&chat.includes('applyPrivateHide(data)'));
 console.log('Native conversation deletion, search and new-message reopening: PASS');
+
+const {fishingPhase}=require('../mobile/src/fishingRules');
+assert.equal(fishingPhase(null,0),'idle');
+const castFixture={cast:{bite_at:2000,expires_at:3500}};
+assert.equal(fishingPhase(castFixture,1999),'wait');
+assert.equal(fishingPhase(castFixture,2000),'bite');
+assert.equal(fishingPhase(castFixture,3500),'bite');
+assert.equal(fishingPhase(castFixture,3501),'idle');
+const fishingNative=read('mobile/src/FishingScreen.js');
+assert(chat.includes("tab==='fishing'&&<FishingScreen invoke={invoke}"));
+assert(fishingNative.includes("const path='/api/fishing'")&&fishingNative.includes("request('reel',{token:data.cast.token})"));
+assert(fishingNative.includes('sub.remove()')&&fishingNative.includes('clearInterval(timerRef.current)'));
+assert(fishingNative.includes('setPhase(next)'));
+console.log('Fishing native timer boundaries, shared server API and cleanup: PASS');
+
+const fightFixture={cast:{stage:'fight',bite_at:2000,expires_at:3500}};
+assert.equal(fishingPhase(fightFixture,1999),'fight_wait');
+assert.equal(fishingPhase(fightFixture,2000),'fight_pull');
+assert.equal(fishingPhase(fightFixture,3501),'idle');
+assert(fishingNative.includes("request('sell-all')")&&fishingNative.includes("request('lake',{lake:l.id})"));
+assert(fishingNative.includes('cast.tension')&&fishingNative.includes('cast.progress'));
+console.log('Multi-stage fishing timing, lake switching and bulk sale: PASS');
+
+assert(fishingNative.includes("request('bait',{bait:b.id})")&&fishingNative.includes("request('achievement',{achievement:a.id})"));
+assert(fishingNative.includes("request('cancel')")&&fishingNative.includes("phaseRef.current!=='idle'"));
+assert(fishingNative.includes('lastCatch.grams')&&fishingNative.includes('data.records[f.id]'));
+console.log('Fishing progression, safe pause and idle-timer cleanup: PASS');
+
+assert(fishingNative.includes("request('gear',{gear:g.id})")&&fishingNative.includes("request('weekly',{mission:m.id,period:m.period})"));
+assert(fishingNative.includes("request('relaxed',{enabled:!data.relaxed})")&&fishingNative.includes('data.journal.map'));
+assert(fishingNative.includes('Vibration.cancel()')&&fishingNative.includes('hapticsRef.current&&foreground.current'));
+console.log('Fishing equipment, weekly award scope, journal, accessible timing and opt-in haptics: PASS');
+
+assert(fishingNative.includes("request('aquarium/fish'")&&fishingNative.includes("request('aquarium/theme'"));
+assert(fishingNative.includes('useNativeDriver:true')&&fishingNative.includes('isReduceMotionEnabled()')&&fishingNative.includes('loop.stop()'));
+console.log('Aquarium native animation and motion lifecycle: PASS');
+
+assert(fishingNative.includes('useGameRefresh(refresh)')&&fishingNative.includes('module.setTarget(0)')&&fishingNative.includes('WaterMotion'));
+assert(fishingNative.includes("request('boss',{boss:b.id})")&&fishingNative.includes("request('mastery',{lake:m.id})"));
+assert(cfg.plugins.includes('./plugins/withFishingRefresh'));
+assert(read('mobile/plugins/FishingRefreshModule.java').includes('preferredRefreshRate=selected')&&read('mobile/plugins/FishingRefreshModule.java').includes('preferredRefreshRate=savedRate'));
+console.log('High-refresh window hint, native water animation and boss controls: PASS');
+
+assert(fishingNative.includes("request('skin',{skin:skin.id})")&&fishingNative.includes("request('market',{order:o.id})"));
+assert(fishingNative.includes('data.shop_receipts.map')&&fishingNative.includes('data.skin_color'));
+console.log('Expanded native fishing shop, market, receipts and cosmetic bobber: PASS');
+
+assert(fishingNative.includes("readOnly?undefined:body||{}"));
+const sharedClient=read('mobile/src/client.js');
+assert(sharedClient.includes("verb !== 'GET' && verb !== 'HEAD'")&&sharedClient.includes('body: hasBody ? JSON.stringify(data) : undefined'));
+console.log('Native GET/HEAD requests omit request bodies across the app: PASS');

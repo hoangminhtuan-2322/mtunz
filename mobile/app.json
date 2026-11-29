@@ -8,12 +8,13 @@
     "userInterfaceStyle": "dark",
     "android": {
       "package": "com.mtunz.web",
-      "versionCode": 42,
+      "versionCode": 43,
       "permissions": [
         "POST_NOTIFICATIONS",
         "RECORD_AUDIO",
         "CAMERA",
-        "MODIFY_AUDIO_SETTINGS"
+        "MODIFY_AUDIO_SETTINGS",
+        "VIBRATE"
       ],
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
@@ -27,6 +28,7 @@
       "icon": "./assets/icon.png"
     },
     "plugins": [
+      "./plugins/withFishingRefresh",
       "expo-secure-store",
       [
         "expo-image-picker",

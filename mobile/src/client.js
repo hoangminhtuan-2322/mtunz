@@ -24,8 +24,11 @@ export async function api(path, { token = null, method = 'GET', data, signal, ti
   }
   if(!validApiPath(path))throw new ApiError('Đường dẫn API không hợp lệ.',0);
   if(token!==null&&!validSessionToken(token))throw new ApiError('Phiên đăng nhập không hợp lệ.',401);
+  // Fetch forbids a request body on GET and HEAD. Normalize centrally for every screen.
+  const verb = String(method).toUpperCase();
+  const hasBody = data !== undefined && verb !== 'GET' && verb !== 'HEAD';
   const headers = { Accept: 'application/json' };
-  if (data !== undefined) headers['Content-Type'] = 'application/json';
+  if (hasBody) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = 'Bearer ' + token;
   const controller=new AbortController();
   let timedOut=false;
@@ -36,7 +39,7 @@ export async function api(path, { token = null, method = 'GET', data, signal, ti
   let res,payload;
   try {
     res = await fetch(API_ORIGIN + path, {
-      method, headers, body: data === undefined ? undefined : JSON.stringify(data),
+      method: verb, headers, body: hasBody ? JSON.stringify(data) : undefined,
       signal: controller.signal,
     });
     // Keep timeout active until the response body has been consumed.
