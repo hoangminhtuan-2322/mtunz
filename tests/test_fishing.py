@@ -187,3 +187,33 @@ def test_boss_reward_atomic_and_mastery_claim(monkeypatch):
     assert a.post('/api/fishing/reel',json={'token':token}).status_code==409
     assert a.post('/api/fishing/boss',json={'boss':'crystal'}).status_code==409
     assert a.get('/api/fishing').json()['coins']==s['coins']
+
+def test_shop_catalog_orders_and_receipts(monkeypatch):
+    import json
+    admin=logged_admin()
+    a=register_user(admin,'fishing_shop_tester')
+    b=register_user(admin,'fishing_shop_other')
+    uid=a.get('/api/me').json()['user']['id']
+    monkeypatch.setattr(game,'clock_ms',lambda:1800000000000)
+    s=a.get('/api/fishing').json()
+    assert len(s['baits'])==8 and len(s['gear_catalog'])==10 and len(s['skins'])==7 and len(s['market'])==7
+    assert a.post('/api/fishing/skin',json={'skin':'mint'}).status_code==409
+    with db() as c:
+        c.execute('UPDATE fishing_players SET coins=500,bag=?,collection=? WHERE user_id=?',(json.dumps({'minnow':5}),json.dumps({'minnow':5}),uid))
+    s=a.post('/api/fishing/skin',json={'skin':'mint'}).json()
+    assert s['coins']==410 and s['skin_color']=='#83dfbd' and len(s['shop_receipts'])==1
+    assert a.post('/api/fishing/skin',json={'skin':'mint'}).json()['coins']==410
+    assert a.post('/api/fishing/skin',json={'skin':'royal'}).status_code==409
+    s=a.post('/api/fishing/bait',json={'bait':'bread'}).json()
+    assert s['coins']==365
+    s=a.post('/api/fishing/gear',json={'gear':'spring'}).json()
+    assert s['coins']==305
+    s=a.post('/api/fishing/market',json={'order':'village'}).json()
+    assert s['coins']==360 and s['bag']=={} and s['collection']=={'minnow':5}
+    assert s['earned']==55 and s['shop_receipts'][0]['amount']==-55
+    assert a.post('/api/fishing/market',json={'order':'village'}).status_code==409
+    assert b.post('/api/fishing/market',json={'order':'village'}).status_code==409
+    assert b.get('/api/fishing').json()['shop_receipts']==[]
+    assert a.post('/api/fishing/upgrade',json={'level':2}).json()['shop_receipts'][0]['amount']==60
+    for o in game.ORDERS:
+        assert o['reward']>next(f[3] for f in game.FISH if f[0]==o['fish_id'])*o['quantity']

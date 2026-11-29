@@ -96,6 +96,11 @@ BAITS = (
     {'id':'classic','name':'Mồi cổ điển','price':0,'unlock':1,'description':'Dễ câu, phù hợp mọi hồ.'},
     {'id':'herbal','name':'Mồi thảo mộc','price':80,'unlock':2,'description':'Tăng cơ hội cá ít gặp và hiếm.'},
     {'id':'glow','name':'Mồi phát sáng','price':320,'unlock':5,'description':'Tăng cơ hội cá sử thi và huyền thoại.'},
+    {'id':'bread','name':'Mồi bánh mì','price':45,'unlock':1,'description':'Tăng trọng số cá thường 50%.'},
+    {'id':'insect','name':'Mồi côn trùng','price':180,'unlock':3,'description':'Tăng trọng số cá ít gặp 100%.'},
+    {'id':'shrimp','name':'Mồi tôm','price':480,'unlock':6,'description':'Tăng trọng số cá hiếm 80%.'},
+    {'id':'moonbait','name':'Mồi ánh trăng','price':950,'unlock':8,'description':'Tăng trọng số cá sử thi 120%.'},
+    {'id':'starbait','name':'Mồi sao biển','price':2200,'unlock':10,'description':'Tăng trọng số cá huyền thoại 200%.'},
 )
 GEAR = (
     {'id':'basic','name':'Dây cơ bản','price':0,'unlock':1,'window_ms':0,'tension_reduction':0,'description':'Bộ phụ kiện khởi đầu.'},
@@ -103,8 +108,41 @@ GEAR = (
     {'id':'braid','name':'Dây bện','price':260,'unlock':3,'window_ms':0,'tension_reduction':12,'description':'Giảm 12 điểm căng khi kéo sớm.'},
     {'id':'balanced','name':'Bộ cân bằng','price':800,'unlock':6,'window_ms':300,'tension_reduction':8,'description':'Dễ canh nhịp và giữ dây.'},
     {'id':'deep','name':'Bộ biển sâu','price':1800,'unlock':9,'window_ms':600,'tension_reduction':16,'description':'Phù hợp các loài khó kéo.'},
+    {'id':'spring','name':'Phao lò xo','price':60,'unlock':1,'window_ms':250,'tension_reduction':2,'description':'Thêm 250 ms, giảm 2 điểm căng.'},
+    {'id':'silk','name':'Dây tơ bền','price':390,'unlock':4,'window_ms':150,'tension_reduction':15,'description':'Thêm 150 ms, giảm 15 điểm căng.'},
+    {'id':'precision','name':'Bộ định nhịp','price':600,'unlock':5,'window_ms':750,'tension_reduction':0,'description':'Thêm 750 ms để phản ứng.'},
+    {'id':'anchor','name':'Bộ giữ lực','price':1250,'unlock':7,'window_ms':200,'tension_reduction':20,'description':'Thêm 200 ms, giảm 20 điểm căng.'},
+    {'id':'nebula','name':'Bộ thiên hà','price':3600,'unlock':10,'window_ms':900,'tension_reduction':22,'description':'Thêm 900 ms, giảm 22 điểm căng.'},
 )
 GEAR_BY_ID={g['id']:g for g in GEAR}
+SKINS=(
+    {'id':'original','name':'Phao cổ điển','price':0,'unlock':1,'color':'#ee8060','description':'Kiểu dáng nguyên bản.'},
+    {'id':'mint','name':'Phao bạc hà','price':90,'unlock':1,'color':'#83dfbd','description':'Tông xanh dịu.'},
+    {'id':'peach','name':'Phao hoàng hôn','price':180,'unlock':3,'color':'#f7ab7a','description':'Tông cam ấm.'},
+    {'id':'crystal','name':'Phao pha lê','price':420,'unlock':5,'color':'#9cc5ff','description':'Tông xanh pha lê.'},
+    {'id':'violet','name':'Phao tử tinh','price':900,'unlock':7,'color':'#c9a1ef','description':'Tông tím huyền ảo.'},
+    {'id':'royal','name':'Phao hoàng kim','price':1500,'unlock':9,'color':'#f7cf72','description':'Tông vàng quý.'},
+    {'id':'aurora','name':'Phao cực quang','price':3000,'unlock':10,'color':'#86e9ef','description':'Tông xanh cực quang.'},
+)
+ORDERS=(
+    {'id':'village','name':'Đơn hàng làng chài','unlock':1,'fish_id':'minnow','quantity':5,'reward':55},
+    {'id':'kitchen','name':'Bếp ven hồ','unlock':2,'fish_id':'carp','quantity':5,'reward':90},
+    {'id':'garden','name':'Vườn cá koi','unlock':3,'fish_id':'koi','quantity':3,'reward':245},
+    {'id':'stream','name':'Quán suối núi','unlock':4,'fish_id':'trout','quantity':3,'reward':550},
+    {'id':'lotus','name':'Nhà hàng đầm sen','unlock':6,'fish_id':'lotus','quantity':5,'reward':670},
+    {'id':'ocean','name':'Bến cảng ánh sao','unlock':7,'fish_id':'tuna','quantity':5,'reward':850},
+    {'id':'deep','name':'Bảo tàng biển sâu','unlock':9,'fish_id':'ghost','quantity':2,'reward':1200},
+)
+def shop_receipts(row,kind,item,price,now):
+    receipts=json.loads(row['shop_receipts'])
+    if price:
+        receipts.insert(0,{'kind':kind,'item':str(item),'amount':price,'at':now})
+    return json.dumps(receipts[:24])
+def market_data(row,bag):
+    done=set(json.loads(row['market_done']))
+    return [{**o,'complete':o['id'] in done,'available':bag.get(o['fish_id'],0),
+             'ready':o['id'] not in done and row['level']>=o['unlock'] and bag.get(o['fish_id'],0)>=o['quantity']} for o in ORDERS]
+
 TANK_THEMES=(
     {'id':'river','name':'Vườn thủy sinh','unlock':1},
     {'id':'coral','name':'Rạn san hô','unlock':4},
@@ -135,7 +173,7 @@ def weather_for(now,lake):
     # Shared deterministic conditions, no timers/jobs or location collection.
     index=next(i for i,l in enumerate(LAKES) if l['id']==lake)
     return WEATHERS[(now//7200000+index)%len(WEATHERS)]
-@lru_cache(maxsize=450)
+@lru_cache(maxsize=1200)
 def weighted_pool(level,lake='quiet',bait='classic',weather='clear'):
     pool=[]
     for f in FISH:
@@ -145,6 +183,11 @@ def weighted_pool(level,lake='quiet',bait='classic',weather='clear'):
         weight=f[5]*(12-level if rarity=='common' else level+2 if rarity in ('uncommon','rare') else 3 if rarity=='epic' else 1)
         if bait=='herbal' and rarity in ('uncommon','rare'):weight=weight*3//2
         if bait=='glow' and rarity in ('epic','legendary'):weight=weight*2
+        if bait=='bread' and rarity=='common':weight=weight*3//2
+        if bait=='insect' and rarity=='uncommon':weight=weight*2
+        if bait=='shrimp' and rarity=='rare':weight=weight*9//5
+        if bait=='moonbait' and rarity=='epic':weight=weight*11//5
+        if bait=='starbait' and rarity=='legendary':weight=weight*3
         if weather=='rain' and rarity in ('uncommon','rare'):weight=weight*5//4
         if weather=='moon' and rarity=='epic':weight=weight*3//2
         pool.append((f,max(1,weight)))
@@ -203,6 +246,9 @@ def data_for(row,now):
             'weather':weather,'bait':row['bait'],'baits':BAITS,'owned_baits':json.loads(row['owned_baits']),
             'records':json.loads(row['records']),'perfect_count':row['perfect_count'],
             'gear':row['gear'],'gear_catalog':GEAR,'owned_gear':json.loads(row['owned_gear']),
+            'skin':row['skin'],'skins':SKINS,'owned_skins':json.loads(row['owned_skins']),
+            'skin_color':next(s['color'] for s in SKINS if s['id']==row['skin']),
+            'shop_receipts':json.loads(row['shop_receipts']),'market':market_data(row,bag),
             'relaxed':bool(row['relaxed']),'weekly':weekly_data(row,now),
             'journal':json.loads(row['journal']),
             'aquarium':{'fish':json.loads(row['tank_fish']),'theme':row['tank_theme'],
@@ -227,6 +273,10 @@ class Bait(BaseModel):
     bait:str=Field(min_length=1,max_length=16)
 class Achievement(BaseModel):
     achievement:str=Field(min_length=1,max_length=32)
+class Skin(BaseModel):
+    skin:str=Field(min_length=1,max_length=16)
+class MarketOrder(BaseModel):
+    order:str=Field(min_length=1,max_length=16)
 class Gear(BaseModel):
     gear:str=Field(min_length=1,max_length=16)
 class Weekly(BaseModel):
@@ -279,6 +329,8 @@ def install(core):
             'tank_fish':"TEXT NOT NULL DEFAULT '[]'",'tank_theme':"TEXT NOT NULL DEFAULT 'river'",
             'boss_active':"TEXT NOT NULL DEFAULT ''",'boss_wins':"TEXT NOT NULL DEFAULT '[]'",
             'mastery_claimed':"TEXT NOT NULL DEFAULT '[]'",
+            'skin':"TEXT NOT NULL DEFAULT 'original'",'owned_skins':"TEXT NOT NULL DEFAULT '[\"original\"]'",
+            'shop_receipts':"TEXT NOT NULL DEFAULT '[]'",'market_done':"TEXT NOT NULL DEFAULT '[]'",
         }.items():
             if name not in columns:
                 c.execute('ALTER TABLE fishing_players ADD COLUMN '+name+' '+definition)
@@ -301,6 +353,34 @@ def install(core):
             row=one(c,'SELECT * FROM fishing_players WHERE user_id=?',(uid,))
             if row is None:row=lock(c,uid)
             return data_for(row,clock_ms())
+    @app.post('/api/fishing/skin')
+    def fishing_skin(request:Request,body:Skin):
+        uid=user(request,'skin')
+        skin=next((s for s in SKINS if s['id']==body.skin),None)
+        if skin is None:raise HTTPException(404,'Không có mẫu phao này.')
+        with db() as c:
+            row=lock(c,uid);now=clock_ms();owned=json.loads(row['owned_skins'])
+            if active_cast(row,now):raise HTTPException(409,'Kết thúc lượt câu trước khi đổi mẫu phao.')
+            if row['level']<skin['unlock']:raise HTTPException(409,'Chưa mở khóa mẫu phao.')
+            price=0 if body.skin in owned else skin['price']
+            if row['coins']<price:raise HTTPException(409,'Không đủ xu.')
+            if body.skin not in owned:owned.append(body.skin)
+            c.execute('UPDATE fishing_players SET skin=?,owned_skins=?,coins=coins-?,shop_receipts=? WHERE user_id=?',
+                      (body.skin,json.dumps(owned),price,shop_receipts(row,'skin',body.skin,price,now),uid))
+            return state(c,uid,now)
+    @app.post('/api/fishing/market')
+    def fishing_market(request:Request,body:MarketOrder):
+        uid=user(request,'market')
+        with db() as c:
+            row=lock(c,uid);now=clock_ms();bag=json.loads(row['bag'])
+            order=next((o for o in market_data(row,bag) if o['id']==body.order and o['ready']),None)
+            if not order:raise HTTPException(409,'Đơn hàng chưa đủ điều kiện hoặc đã giao.')
+            done=json.loads(row['market_done']);done.append(body.order)
+            key=order['fish_id'];bag[key]-=order['quantity']
+            if not bag[key]:del bag[key]
+            c.execute('UPDATE fishing_players SET bag=?,market_done=?,coins=coins+?,shop_receipts=? WHERE user_id=?',
+                      (json.dumps(bag),json.dumps(done),order['reward'],shop_receipts(row,'market',body.order,-order['reward'],now),uid))
+            return {**state(c,uid,now),'earned':order['reward']}
     @app.post('/api/fishing/bait')
     def fishing_bait(request:Request,body:Bait):
         uid=user(request,'bait')
@@ -313,8 +393,8 @@ def install(core):
             price=0 if body.bait in owned else bait['price']
             if row['coins']<price:raise HTTPException(409,'Không đủ xu.')
             if body.bait not in owned:owned.append(body.bait)
-            c.execute('UPDATE fishing_players SET bait=?,owned_baits=?,coins=coins-? WHERE user_id=?',
-                      (body.bait,json.dumps(owned),price,uid))
+            c.execute('UPDATE fishing_players SET bait=?,owned_baits=?,coins=coins-?,shop_receipts=? WHERE user_id=?',
+                      (body.bait,json.dumps(owned),price,shop_receipts(row,'bait',body.bait,price,now),uid))
             return state(c,uid,now)
     @app.post('/api/fishing/aquarium/fish')
     def fishing_aquarium_fish(request:Request,body:AquariumFish):
@@ -353,8 +433,8 @@ def install(core):
             price=0 if body.gear in owned else gear['price']
             if row['coins']<price:raise HTTPException(409,'Không đủ xu.')
             if body.gear not in owned:owned.append(body.gear)
-            c.execute('UPDATE fishing_players SET gear=?,owned_gear=?,coins=coins-? WHERE user_id=?',
-                      (body.gear,json.dumps(owned),price,uid))
+            c.execute('UPDATE fishing_players SET gear=?,owned_gear=?,coins=coins-?,shop_receipts=? WHERE user_id=?',
+                      (body.gear,json.dumps(owned),price,shop_receipts(row,'gear',body.gear,price,now),uid))
             return state(c,uid,now)
     @app.post('/api/fishing/relaxed')
     def fishing_relaxed(request:Request,body:Relaxed):
@@ -540,7 +620,8 @@ def install(core):
             if body.level!=row['level']+1:raise HTTPException(409,'Chỉ được nâng cấp từng cấp.')
             price=RODS[body.level-1][1]
             if row['coins']<price:raise HTTPException(409,'Không đủ xu.')
-            c.execute('UPDATE fishing_players SET level=?,coins=coins-? WHERE user_id=?',(body.level,price,uid))
+            c.execute('UPDATE fishing_players SET level=?,coins=coins-?,shop_receipts=? WHERE user_id=?',
+                      (body.level,price,shop_receipts(row,'rod',body.level,price,clock_ms()),uid))
             return state(c,uid,clock_ms())
     @app.post('/api/fishing/daily')
     def fishing_daily(request:Request):
