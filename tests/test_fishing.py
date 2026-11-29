@@ -147,3 +147,43 @@ def test_boss_and_mastery_rules():
     row['boss_wins']='["leviathan"]'
     assert not next(b for b in game.boss_data(row,collection) if b['id']=='leviathan')['ready']
     assert not any(m['ready'] for m in game.mastery_data(row,{}))
+
+def test_boss_reward_atomic_and_mastery_claim(monkeypatch):
+    import json
+    admin=logged_admin()
+    a=register_user(admin,'fishing_boss_tester')
+    uid=a.get('/api/me').json()['user']['id']
+    now=[1800000000000]
+    monkeypatch.setattr(game,'clock_ms',lambda:now[0])
+    a.get('/api/fishing')
+    collection={f[0]:1 for f in game.FISH if f[0] in game.HABITATS['quiet']}
+    with db() as c:
+        c.execute('UPDATE fishing_players SET level=6,collection=? WHERE user_id=?',(json.dumps(collection),uid))
+    state=a.get('/api/fishing').json()
+    assert next(m for m in state['mastery'] if m['id']=='quiet')['ready']
+    m=a.post('/api/fishing/mastery',json={'lake':'quiet'}).json()
+    assert m['earned']==len(game.HABITATS['quiet'])*25
+    assert a.post('/api/fishing/mastery',json={'lake':'quiet'}).status_code==409
+    # Begin, cancel, retry. No reward or win is granted until the final pull.
+    cast=a.post('/api/fishing/boss',json={'boss':'crystal'}).json()['cast']
+    assert cast['boss']=='crystal'
+    assert a.post('/api/fishing/boss',json={'boss':'crystal'}).status_code==409
+    a.post('/api/fishing/cancel')
+    assert a.post('/api/fishing/reel',json={'token':cast['token']}).status_code==409
+    s=a.post('/api/fishing/boss',json={'boss':'crystal'}).json()
+    cast=s['cast']
+    assert s['lake']=='mist' and cast['target']==game.fight_target('mist','crystal')+2
+    now[0]=cast['bite_at']
+    cast=a.post('/api/fishing/reel',json={'token':cast['token']}).json()['cast']
+    target=cast['target']
+    for _ in range(target):
+        token=cast['token']
+        now[0]=cast['bite_at']
+        s=a.post('/api/fishing/reel',json={'token':token}).json()
+        cast=s['cast']
+    assert s['result']['boss']=='crystal' and s['result']['bonus']==250
+    assert s['bag']['crystal']==1 and s['coins']==m['coins']+250
+    assert next(b for b in s['bosses'] if b['id']=='crystal')['complete']
+    assert a.post('/api/fishing/reel',json={'token':token}).status_code==409
+    assert a.post('/api/fishing/boss',json={'boss':'crystal'}).status_code==409
+    assert a.get('/api/fishing').json()['coins']==s['coins']
