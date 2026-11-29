@@ -1792,7 +1792,10 @@ function renderApp(){
   state.tab==='settings'?`${memberHeader('Cài đặt','Bảo mật và tùy chọn hệ thống') }<div class="main-body">${settingsContent()}</div>`:
   `${memberHeader('Trung tâm hỗ trợ','Kết nối trực tiếp với quản trị viên')}<div class="main-body">${supportInApp()}</div>`;
  const activeMain=state.tab!=='messages'||Boolean(isChat);
+ const fishingOld=state.tab==='fishing'&&typeof fishingView!=='undefined'&&fishingView.owner===state.user?.id?$('#fishing-root'):null;
+ const fishingScroll=fishingOld?.closest('.main-body')?.scrollTop||0;
  root().innerHTML=`<div class="shell ${activeMain?'chat-open':''} ${state.tab==='world'?'world-mode':''}">${appRail()}${sideBar()}<main class="main">${screen}</main></div>`;
+ if(fishingOld){const fresh=$('#fishing-root');if(fresh){fresh.replaceWith(fishingOld);const body=fishingOld.closest('.main-body');if(body)body.scrollTop=fishingScroll;}}
  if(typeof mountFishing==='function')mountFishing();
  const sidebar=$('#side-items');
  if(sidebar)sidebar.sidebarMarkup=sidebar.innerHTML;

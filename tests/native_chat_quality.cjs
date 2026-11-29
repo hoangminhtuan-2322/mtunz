@@ -248,7 +248,7 @@ assert.equal(fishingPhase(castFixture,3501),'idle');
 const fishingNative=read('mobile/src/FishingScreen.js');
 assert(chat.includes("tab==='fishing'&&<FishingScreen invoke={invoke}"));
 assert(fishingNative.includes("const path='/api/fishing'")&&fishingNative.includes("request('reel',{token:data.cast.token})"));
-assert(fishingNative.includes('sub.remove()')&&fishingNative.includes('clearInterval(timer)'));
+assert(fishingNative.includes('sub.remove()')&&fishingNative.includes('clearInterval(timerRef.current)'));
 assert(fishingNative.includes('setPhase(next)'));
 console.log('Fishing native timer boundaries, shared server API and cleanup: PASS');
 
@@ -259,3 +259,8 @@ assert.equal(fishingPhase(fightFixture,3501),'idle');
 assert(fishingNative.includes("request('sell-all')")&&fishingNative.includes("request('lake',{lake:l.id})"));
 assert(fishingNative.includes('cast.tension')&&fishingNative.includes('cast.progress'));
 console.log('Multi-stage fishing timing, lake switching and bulk sale: PASS');
+
+assert(fishingNative.includes("request('bait',{bait:b.id})")&&fishingNative.includes("request('achievement',{achievement:a.id})"));
+assert(fishingNative.includes("request('cancel')")&&fishingNative.includes("phaseRef.current!=='idle'"));
+assert(fishingNative.includes('lastCatch.grams')&&fishingNative.includes('data.records[f.id]'));
+console.log('Fishing progression, safe pause and idle-timer cleanup: PASS');
