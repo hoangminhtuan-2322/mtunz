@@ -59,6 +59,9 @@ def clock_ms():
     return int(time.time()*1000)
 def day_key(ms):
     return datetime.fromtimestamp(ms/1000,timezone(timedelta(hours=7))).date().isoformat()
+def week_key(ms):
+    date=datetime.fromtimestamp(ms/1000,timezone(timedelta(hours=7))).date()
+    return (date-timedelta(days=date.weekday())).isoformat()
 LAKES = [
     {'id':'quiet','name':'Hồ Tĩnh Lặng','unlock':1,'description':'Hồ yên ả cho người mới.'},
     {'id':'mist','name':'Suối Sương Mù','unlock':4,'description':'Dòng nước mạnh, cá hiếm hơn.'},
@@ -78,6 +81,27 @@ BAITS = (
     {'id':'herbal','name':'Mồi thảo mộc','price':80,'unlock':2,'description':'Tăng cơ hội cá ít gặp và hiếm.'},
     {'id':'glow','name':'Mồi phát sáng','price':320,'unlock':5,'description':'Tăng cơ hội cá sử thi và huyền thoại.'},
 )
+GEAR = (
+    {'id':'basic','name':'Dây cơ bản','price':0,'unlock':1,'window_ms':0,'tension_reduction':0,'description':'Bộ phụ kiện khởi đầu.'},
+    {'id':'float','name':'Phao nhạy','price':100,'unlock':2,'window_ms':450,'tension_reduction':0,'description':'Thêm 450 ms để phản ứng.'},
+    {'id':'braid','name':'Dây bện','price':260,'unlock':3,'window_ms':0,'tension_reduction':12,'description':'Giảm 12 điểm căng khi kéo sớm.'},
+    {'id':'balanced','name':'Bộ cân bằng','price':800,'unlock':6,'window_ms':300,'tension_reduction':8,'description':'Dễ canh nhịp và giữ dây.'},
+    {'id':'deep','name':'Bộ biển sâu','price':1800,'unlock':9,'window_ms':600,'tension_reduction':16,'description':'Phù hợp các loài khó kéo.'},
+)
+GEAR_BY_ID={g['id']:g for g in GEAR}
+WEEKLY=(('catch','Câu 25 cá',25,150,'weekly_count'),('perfect','5 lượt kéo hoàn hảo',5,75,'weekly_perfect'))
+def weekly_data(row,now):
+    period=week_key(now)
+    current=row['weekly_period']==period
+    claimed=set(json.loads(row['weekly_claimed'])) if current else set()
+    return [{'id':key,'name':name,'target':target,'reward':reward,
+             'progress':row[column] if current else 0,'claimed':key in claimed,
+             'ready':current and row[column]>=target and key not in claimed,'period':period}
+            for key,name,target,reward,column in WEEKLY]
+def equipped_gear(row):
+    return GEAR_BY_ID[row['gear']]
+def timing_bonus(row):
+    return equipped_gear(row)['window_ms']+(900 if row['relaxed'] else 0)
 WEATHERS = (
     {'id':'clear','name':'Trời trong','description':'Tỷ lệ cá cân bằng.'},
     {'id':'rain','name':'Mưa nhẹ','description':'Cá ít gặp và hiếm hoạt động mạnh hơn.'},
@@ -152,6 +176,9 @@ def data_for(row,now):
             'lake':row['lake'],'lakes':LAKES,'streak':row['streak'],'best_streak':row['best_streak'],
             'weather':weather,'bait':row['bait'],'baits':BAITS,'owned_baits':json.loads(row['owned_baits']),
             'records':json.loads(row['records']),'perfect_count':row['perfect_count'],
+            'gear':row['gear'],'gear_catalog':GEAR,'owned_gear':json.loads(row['owned_gear']),
+            'relaxed':bool(row['relaxed']),'weekly':weekly_data(row,now),
+            'journal':json.loads(row['journal']),
             'achievements':achievement_data(row,collection),
             'daily':{'caught':row['daily_count'] if row['daily_day']==today else 0,
                      'claimed':bool(row['daily_claimed']) if row['daily_day']==today else False,'target':10,'reward':100},
@@ -171,6 +198,270 @@ class Bait(BaseModel):
     bait:str=Field(min_length=1,max_length=16)
 class Achievement(BaseModel):
     achievement:str=Field(min_length=1,max_length=32)
+class Gear(BaseModel):
+    gear:str=Field(min_length=1,max_length=16)
+class Weekly(BaseModel):
+    mission:str=Field(min_length=1,max_length=16)
+    period:str=Field(pattern=r'^\d{4}-\d{2}-\d{2}
+    level:int=Field(ge=2,le=10)
+
+def install(core):
+    app,db,one=core.app,core.db,core.one
+    with db() as c:
+        c.execute("""CREATE TABLE IF NOT EXISTS fishing_players (
+            user_id BIGINT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            coins BIGINT NOT NULL DEFAULT 0 CHECK(coins>=0),
+            level INTEGER NOT NULL DEFAULT 1 CHECK(level>=1 AND level<=10),
+            caught BIGINT NOT NULL DEFAULT 0,
+            bag TEXT NOT NULL DEFAULT '{}', collection TEXT NOT NULL DEFAULT '{}',
+            cast_token TEXT, bite_ms BIGINT NOT NULL DEFAULT 0, window_ms INTEGER NOT NULL DEFAULT 0,
+            daily_day TEXT NOT NULL DEFAULT '', daily_count INTEGER NOT NULL DEFAULT 0,
+            daily_claimed INTEGER NOT NULL DEFAULT 0,
+            lake TEXT NOT NULL DEFAULT 'quiet', cast_stage TEXT NOT NULL DEFAULT 'hook',
+            fight_progress INTEGER NOT NULL DEFAULT 0, tension INTEGER NOT NULL DEFAULT 0,
+            streak INTEGER NOT NULL DEFAULT 0,best_streak INTEGER NOT NULL DEFAULT 0)""")
+        # Idempotent migration also supports a database created by the preview.
+        columns={r['name'] for r in c.execute('PRAGMA table_info(fishing_players)').fetchall()}
+        for name,definition in {
+            'lake':"TEXT NOT NULL DEFAULT 'quiet'", 'cast_stage':"TEXT NOT NULL DEFAULT 'hook'",
+            'fight_progress':'INTEGER NOT NULL DEFAULT 0', 'tension':'INTEGER NOT NULL DEFAULT 0',
+            'streak':'INTEGER NOT NULL DEFAULT 0','best_streak':'INTEGER NOT NULL DEFAULT 0',
+            'bait':"TEXT NOT NULL DEFAULT 'classic'", 'owned_baits':"TEXT NOT NULL DEFAULT '[\"classic\"]'",
+            'hooked_fish':'TEXT', 'fight_mistakes':'INTEGER NOT NULL DEFAULT 0',
+            'perfect_count':'BIGINT NOT NULL DEFAULT 0', 'records':"TEXT NOT NULL DEFAULT '{}'",
+            'achievements':"TEXT NOT NULL DEFAULT '[]'",
+            'gear':"TEXT NOT NULL DEFAULT 'basic'", 'owned_gear':"TEXT NOT NULL DEFAULT '[\"basic\"]'",
+            'relaxed':'INTEGER NOT NULL DEFAULT 0',
+            'weekly_period':"TEXT NOT NULL DEFAULT ''",'weekly_count':'INTEGER NOT NULL DEFAULT 0',
+            'weekly_perfect':'INTEGER NOT NULL DEFAULT 0','weekly_claimed':"TEXT NOT NULL DEFAULT '[]'",
+            'journal':"TEXT NOT NULL DEFAULT '[]'",
+        }.items():
+            if name not in columns:
+                c.execute('ALTER TABLE fishing_players ADD COLUMN '+name+' '+definition)
+    def user(request,action):
+        u=core.current_user(request)
+        if u['is_admin']:raise HTTPException(403,'Dùng tài khoản thành viên để chơi.')
+        core.throttle(request,'fishing-'+action,120,60,str(u['id']))
+        return u['id']
+    def lock(c,uid):
+        # Insert/upsert and row write serialize state changes on SQLite and PostgreSQL.
+        c.execute('INSERT INTO fishing_players(user_id) VALUES(?) ON CONFLICT(user_id) DO NOTHING',(uid,))
+        c.execute('UPDATE fishing_players SET level=level WHERE user_id=?',(uid,))
+        return one(c,'SELECT * FROM fishing_players WHERE user_id=?',(uid,))
+    def state(c,uid,now):
+        return data_for(one(c,'SELECT * FROM fishing_players WHERE user_id=?',(uid,)),now)
+    @app.get('/api/fishing')
+    def fishing_state(request:Request):
+        uid=user(request,'read')
+        with db() as c:
+            row=one(c,'SELECT * FROM fishing_players WHERE user_id=?',(uid,))
+            if row is None:row=lock(c,uid)
+            return data_for(row,clock_ms())
+    @app.post('/api/fishing/bait')
+    def fishing_bait(request:Request,body:Bait):
+        uid=user(request,'bait')
+        bait=next((b for b in BAITS if b['id']==body.bait),None)
+        if not bait:raise HTTPException(404,'Không có mồi này.')
+        with db() as c:
+            row=lock(c,uid);now=clock_ms();owned=json.loads(row['owned_baits'])
+            if active_cast(row,now):raise HTTPException(409,'Kết thúc lượt câu trước khi đổi mồi.')
+            if row['level']<bait['unlock']:raise HTTPException(409,'Chưa mở khóa mồi.')
+            price=0 if body.bait in owned else bait['price']
+            if row['coins']<price:raise HTTPException(409,'Không đủ xu.')
+            if body.bait not in owned:owned.append(body.bait)
+            c.execute('UPDATE fishing_players SET bait=?,owned_baits=?,coins=coins-? WHERE user_id=?',
+                      (body.bait,json.dumps(owned),price,uid))
+            return state(c,uid,now)
+    @app.post('/api/fishing/gear')
+    def fishing_gear(request:Request,body:Gear):
+        uid=user(request,'gear')
+        gear=GEAR_BY_ID.get(body.gear)
+        if gear is None:raise HTTPException(404,'Không có phụ kiện này.')
+        with db() as c:
+            row=lock(c,uid);now=clock_ms();owned=json.loads(row['owned_gear'])
+            if active_cast(row,now):raise HTTPException(409,'Kết thúc lượt câu trước khi đổi phụ kiện.')
+            if row['level']<gear['unlock']:raise HTTPException(409,'Chưa mở khóa phụ kiện.')
+            price=0 if body.gear in owned else gear['price']
+            if row['coins']<price:raise HTTPException(409,'Không đủ xu.')
+            if body.gear not in owned:owned.append(body.gear)
+            c.execute('UPDATE fishing_players SET gear=?,owned_gear=?,coins=coins-? WHERE user_id=?',
+                      (body.gear,json.dumps(owned),price,uid))
+            return state(c,uid,now)
+    @app.post('/api/fishing/relaxed')
+    def fishing_relaxed(request:Request,body:Relaxed):
+        uid=user(request,'relaxed')
+        with db() as c:
+            row=lock(c,uid);now=clock_ms()
+            if active_cast(row,now):raise HTTPException(409,'Kết thúc lượt câu trước khi đổi chế độ.')
+            c.execute('UPDATE fishing_players SET relaxed=? WHERE user_id=?',(int(body.enabled),uid))
+            return state(c,uid,now)
+    @app.post('/api/fishing/weekly')
+    def fishing_weekly(request:Request,body:Weekly):
+        uid=user(request,'weekly')
+        with db() as c:
+            row=lock(c,uid);now=clock_ms()
+            award=next((m for m in weekly_data(row,now) if m['id']==body.mission and m['period']==body.period),None)
+            if not award or not award['ready']:raise HTTPException(409,'Chưa hoàn thành, đã nhận hoặc đã sang tuần mới.')
+            claimed=json.loads(row['weekly_claimed']);claimed.append(body.mission)
+            c.execute('UPDATE fishing_players SET weekly_claimed=?,coins=coins+? WHERE user_id=?',
+                      (json.dumps(claimed),award['reward'],uid))
+            return {**state(c,uid,now),'earned':award['reward']}
+    @app.post('/api/fishing/achievement')
+    def fishing_achievement(request:Request,body:Achievement):
+        uid=user(request,'achievement')
+        with db() as c:
+            row=lock(c,uid);claimed=json.loads(row['achievements'])
+            award=next((a for a in achievement_data(row,json.loads(row['collection'])) if a['id']==body.achievement),None)
+            if not award or not award['ready']:raise HTTPException(409,'Chưa hoàn thành hoặc đã nhận thưởng.')
+            claimed.append(body.achievement)
+            c.execute('UPDATE fishing_players SET achievements=?,coins=coins+? WHERE user_id=?',
+                      (json.dumps(claimed),award['reward'],uid))
+            return {**state(c,uid,clock_ms()),'earned':award['reward']}
+    @app.post('/api/fishing/cancel')
+    def fishing_cancel(request:Request):
+        uid=user(request,'cancel')
+        with db() as c:
+            row=lock(c,uid)
+            if row['cast_token']:
+                c.execute("UPDATE fishing_players SET cast_token=NULL,cast_stage='hook',fight_progress=0,tension=0,hooked_fish=NULL,fight_mistakes=0,streak=0 WHERE user_id=?",(uid,))
+            return state(c,uid,clock_ms())
+    def miss(c,uid,now,reason):
+        c.execute("UPDATE fishing_players SET cast_token=NULL,cast_stage='hook',fight_progress=0,tension=0,streak=0 WHERE user_id=?",(uid,))
+        return {**state(c,uid,now),'result':{'caught':False,'reason':reason}}
+    def schedule_pull(c,uid,now,row,progress,tension):
+        # Rotate token after every action: a duplicate request cannot count twice.
+        delay=550+secrets.randbelow(650)
+        window=1650+(row['level']-1)*120+timing_bonus(row)-({'quiet':0,'mist':100,'sunset':150,'ocean':200,'abyss':250}[row['lake']])
+        c.execute("""UPDATE fishing_players SET cast_token=?,bite_ms=?,window_ms=?,cast_stage='fight',
+                     fight_progress=?,tension=? WHERE user_id=?""",
+                  (secrets.token_urlsafe(18),now+delay,window,progress,tension,uid))
+        return state(c,uid,now)
+    @app.post('/api/fishing/lake')
+    def fishing_lake(request:Request,body:Lake):
+        uid=user(request,'lake')
+        lake=next((l for l in LAKES if l['id']==body.lake),None)
+        if not lake:raise HTTPException(404,'Không có hồ này.')
+        with db() as c:
+            row=lock(c,uid);now=clock_ms()
+            if row['level']<lake['unlock']:raise HTTPException(409,'Cần nâng cấp cần câu để mở hồ.')
+            if active_cast(row,now):raise HTTPException(409,'Kết thúc lượt câu trước khi đổi hồ.')
+            c.execute("UPDATE fishing_players SET lake=?,streak=CASE WHEN cast_token IS NOT NULL THEN 0 ELSE streak END,cast_token=NULL WHERE user_id=?",(body.lake,uid))
+            return state(c,uid,now)
+    @app.post('/api/fishing/cast')
+    def fishing_cast(request:Request):
+        uid=user(request,'cast')
+        with db() as c:
+            row=lock(c,uid); now=clock_ms()
+            if row['cast_token'] and now<=row['bite_ms']+row['window_ms']:
+                return data_for(row,now)
+            bite=now+1200+secrets.randbelow(1700)
+            window=1650+(row['level']-1)*120+timing_bonus(row)
+            hooked=weighted_fish(row['level'],row['lake'],row['bait'],weather_for(now,row['lake'])['id'])
+            c.execute("""UPDATE fishing_players SET cast_token=?,bite_ms=?,window_ms=?,cast_stage='hook',
+                         fight_progress=0,tension=0,hooked_fish=?,fight_mistakes=0,streak=CASE WHEN cast_token IS NOT NULL THEN 0 ELSE streak END WHERE user_id=?""",
+                      (secrets.token_urlsafe(18),bite,window,hooked[0],uid))
+            return state(c,uid,now)
+    @app.post('/api/fishing/reel')
+    def fishing_reel(request:Request,body:Reel):
+        uid=user(request,'reel')
+        with db() as c:
+            row=lock(c,uid);now=clock_ms()
+            if not row['cast_token'] or body.token!=row['cast_token']:
+                raise HTTPException(409,'Lượt câu đã kết thúc. Hãy tải lại.')
+            if now>row['bite_ms']+row['window_ms']:
+                return miss(c,uid,now,'late')
+            if row['cast_stage']=='hook':
+                if now<row['bite_ms']:return miss(c,uid,now,'early')
+                return schedule_pull(c,uid,now,row,0,20)
+            if now<row['bite_ms']:
+                tension=row['tension']+max(8,40-(row['level']-1)*2-equipped_gear(row)['tension_reduction'])
+                if tension>=100:return miss(c,uid,now,'broken')
+                c.execute('UPDATE fishing_players SET fight_mistakes=fight_mistakes+1 WHERE user_id=?',(uid,))
+                return schedule_pull(c,uid,now,row,row['fight_progress'],tension)
+            progress=row['fight_progress']+1
+            tension=max(0,row['tension']-15)
+            if progress<fight_target(row['lake'],row['hooked_fish']):
+                return schedule_pull(c,uid,now,row,progress,tension)
+            f=next((f for f in FISH if f[0]==row['hooked_fish']),None)
+            if f is None:return miss(c,uid,now,'late')
+            bag=json.loads(row['bag']);collection=json.loads(row['collection'])
+            first=not collection.get(f[0],0)
+            bag[f[0]]=bag.get(f[0],0)+1;collection[f[0]]=collection.get(f[0],0)+1
+            records=json.loads(row['records']);grams=fish_record(f);record=grams>records.get(f[0],0)
+            if record:records[f[0]]=grams
+            perfect=row['fight_mistakes']==0
+            day=day_key(now);count=row['daily_count'] if row['daily_day']==day else 0
+            claimed=row['daily_claimed'] if row['daily_day']==day else 0
+            streak=row['streak']+1
+            week=week_key(now);same_week=row['weekly_period']==week
+            weekly_count=(row['weekly_count'] if same_week else 0)+1
+            weekly_perfect=(row['weekly_perfect'] if same_week else 0)+int(perfect)
+            weekly_claimed=row['weekly_claimed'] if same_week else '[]'
+            journal=json.loads(row['journal'])
+            journal.insert(0,{'fish_id':f[0],'grams':grams,'at':now,'lake':row['lake'],'perfect':perfect})
+            journal=journal[:16]
+            c.execute("""UPDATE fishing_players SET bag=?,collection=?,caught=caught+1,
+                daily_day=?,daily_count=?,daily_claimed=?,cast_token=NULL,cast_stage='hook',
+                fight_progress=0,tension=0,streak=?,best_streak=?,records=?,perfect_count=perfect_count+?,
+                hooked_fish=NULL,fight_mistakes=0,weekly_period=?,weekly_count=?,weekly_perfect=?,
+                weekly_claimed=?,journal=? WHERE user_id=?""",
+                (json.dumps(bag),json.dumps(collection),day,count+1,claimed,streak,max(streak,row['best_streak']),json.dumps(records),int(perfect),
+                 week,weekly_count,weekly_perfect,weekly_claimed,json.dumps(journal),uid))
+            return {**state(c,uid,now),'result':{'caught':True,'fish_id':f[0],'grams':grams,
+                   'first':first,'record':record,'perfect':perfect}}
+    @app.post('/api/fishing/sell')
+    def fishing_sell(request:Request,body:Sell):
+        uid=user(request,'sell')
+        f=next((f for f in FISH if f[0]==body.fish_id),None)
+        if not f:raise HTTPException(404,'Không có loại cá này.')
+        with db() as c:
+            row=lock(c,uid);bag=json.loads(row['bag'])
+            if bag.get(f[0],0)<body.quantity:raise HTTPException(409,'Không đủ cá trong giỏ.')
+            bag[f[0]]-=body.quantity
+            if not bag[f[0]]:del bag[f[0]]
+            c.execute('UPDATE fishing_players SET bag=?,coins=coins+? WHERE user_id=?',
+                      (json.dumps(bag),f[3]*body.quantity,uid))
+            return state(c,uid,clock_ms())
+    @app.post('/api/fishing/sell-all')
+    def fishing_sell_all(request:Request):
+        uid=user(request,'sell-all')
+        with db() as c:
+            row=lock(c,uid);bag=json.loads(row['bag'])
+            earned=sum(bag.get(f[0],0)*f[3] for f in FISH)
+            if not earned:raise HTTPException(409,'Giỏ cá đang trống.')
+            c.execute("UPDATE fishing_players SET bag='{}',coins=coins+? WHERE user_id=?",(earned,uid))
+            return {**state(c,uid,clock_ms()),'earned':earned}
+    @app.post('/api/fishing/upgrade')
+    def fishing_upgrade(request:Request,body:Upgrade):
+        uid=user(request,'upgrade')
+        with db() as c:
+            row=lock(c,uid)
+            if row['cast_token'] and clock_ms()<=row['bite_ms']+row['window_ms']:
+                raise HTTPException(409,'Kết thúc lượt câu trước khi nâng cần.')
+            if body.level!=row['level']+1:raise HTTPException(409,'Chỉ được nâng cấp từng cấp.')
+            price=RODS[body.level-1][1]
+            if row['coins']<price:raise HTTPException(409,'Không đủ xu.')
+            c.execute('UPDATE fishing_players SET level=?,coins=coins-? WHERE user_id=?',(body.level,price,uid))
+            return state(c,uid,clock_ms())
+    @app.post('/api/fishing/daily')
+    def fishing_daily(request:Request):
+        uid=user(request,'daily')
+        with db() as c:
+            row=lock(c,uid);now=clock_ms()
+            if row['daily_day']!=day_key(now) or row['daily_count']<10 or row['daily_claimed']:
+                raise HTTPException(409,'Chưa hoàn thành hoặc đã nhận thưởng.')
+            c.execute('UPDATE fishing_players SET daily_claimed=1,coins=coins+100 WHERE user_id=?',(uid,))
+            return state(c,uid,now)
+    @app.get('/api/fishing/ranking')
+    def fishing_ranking(request:Request):
+        uid=user(request,'ranking')
+        with db() as c:
+            rows=core.many(c,'SELECT user_id,caught,level FROM fishing_players WHERE caught>0 ORDER BY caught DESC,user_id ASC LIMIT 20')
+        return {'ranking':[{'rank':i+1,'name':'Bạn' if row['user_id']==uid else 'Ngư thủ '+str(i+1),
+                            'caught':row['caught'],'level':row['level']} for i,row in enumerate(rows)]}
+)
+class Relaxed(BaseModel):
+    enabled:bool
 class Upgrade(BaseModel):
     level:int=Field(ge=2,le=10)
 

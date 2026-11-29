@@ -66,6 +66,10 @@ def test_fishing_game_round_trip(monkeypatch):
     s=a.post('/api/fishing/daily').json()
     assert s['coins']==120 and s['daily']['claimed']
     assert s['perfect_count']==10 and s['records']['minnow']>0
+    assert len(s['journal'])==10 and s['journal'][0]['fish_id']=='minnow'
+    weekly={m['id']:m for m in s['weekly']}
+    assert weekly['perfect']['ready'] and weekly['perfect']['progress']==10
+    assert not weekly['catch']['ready']
     assert a.post('/api/fishing/daily').status_code==409
     s=a.post('/api/fishing/achievement',json={'achievement':'first'}).json()
     assert s['earned']==20 and s['coins']==140
@@ -79,8 +83,25 @@ def test_fishing_game_round_trip(monkeypatch):
     assert a.post('/api/fishing/cancel').json()['cast'] is None
     assert a.post('/api/fishing/reel',json={'token':cast['token']}).status_code==409
     assert a.get('/api/fishing/ranking').json()['ranking'][0]['name']=='Bạn'
-    now[0]+=86400000
-    assert a.get('/api/fishing').json()['daily']['caught']==0
+    mission={'mission':'perfect','period':weekly['perfect']['period']}
+    s=a.post('/api/fishing/weekly',json=mission).json()
+    assert s['earned']==75 and s['coins']==135
+    assert a.post('/api/fishing/weekly',json=mission).status_code==409
+    s=a.post('/api/fishing/gear',json={'gear':'float'}).json()
+    assert s['coins']==35 and s['gear']=='float'
+    assert a.post('/api/fishing/gear',json={'gear':'float'}).json()['coins']==35
+    assert a.post('/api/fishing/gear',json={'gear':'deep'}).status_code==409
+    assert a.post('/api/fishing/relaxed',json={'enabled':True}).json()['relaxed']
+    cast=a.post('/api/fishing/cast').json()['cast']
+    assert cast['expires_at']-cast['bite_at']==1650+120+450+900
+    assert a.post('/api/fishing/relaxed',json={'enabled':False}).status_code==409
+    assert a.post('/api/fishing/gear',json={'gear':'basic'}).status_code==409
+    a.post('/api/fishing/cancel')
+    now[0]+=7*86400000
+    s=a.get('/api/fishing').json()
+    assert s['daily']['caught']==0 and all(m['progress']==0 and not m['claimed'] for m in s['weekly'])
+    assert a.post('/api/fishing/weekly',json=mission).status_code==409
+    assert len(s['journal'])==10
 
 def test_fishing_weighted_pool_unlocks_by_rod():
     for lake in game.LAKES:
