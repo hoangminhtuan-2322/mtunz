@@ -58,7 +58,8 @@ export default function FishingScreen({invoke,onBack}){
   inFlight.current=true;setBusy(true);setError('');const sent=Date.now();
   try{
    const path='/api/fishing'+(action==='read'?'':'/'+action);
-   const d=await invoke(path,action==='read'||action==='ranking'?'GET':'POST',body||{});
+   const readOnly=action==='read'||action==='ranking';
+   const d=await invoke(path,readOnly?'GET':'POST',readOnly?undefined:body||{});
    if(!mounted.current)return;
    if(action==='ranking')setRank(d.ranking);
    else {offset.current=d.server_now-Date.now()+Math.min(300,Math.max(0,(Date.now()-sent)/2));dataRef.current=d;updatePhase();syncTimer();setData(d);

@@ -283,3 +283,8 @@ console.log('High-refresh window hint, native water animation and boss controls:
 assert(fishingNative.includes("request('skin',{skin:skin.id})")&&fishingNative.includes("request('market',{order:o.id})"));
 assert(fishingNative.includes('data.shop_receipts.map')&&fishingNative.includes('data.skin_color'));
 console.log('Expanded native fishing shop, market, receipts and cosmetic bobber: PASS');
+
+assert(fishingNative.includes("readOnly?undefined:body||{}"));
+const sharedClient=read('mobile/src/client.js');
+assert(sharedClient.includes("verb !== 'GET' && verb !== 'HEAD'")&&sharedClient.includes('body: hasBody ? JSON.stringify(data) : undefined'));
+console.log('Native GET/HEAD requests omit request bodies across the app: PASS');
