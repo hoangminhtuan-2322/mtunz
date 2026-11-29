@@ -17,6 +17,9 @@ def test_fishing_game_round_trip(monkeypatch):
     assert s['level']==1 and s['coins']==0 and len(s['rods'])==10
     assert len(s['fish'])==40 and not s['bag']
     assert len(s['lakes'])==5 and s['lake']=='quiet'
+    assert len(s['bosses'])==4 and len(s['mastery'])==5
+    assert a.post('/api/fishing/boss',json={'boss':'crystal'}).status_code==409
+    assert a.post('/api/fishing/mastery',json={'lake':'quiet'}).status_code==409
     assert a.post('/api/fishing/lake',json={'lake':'ocean'}).status_code==409
     assert abs(sum(f['chance'] for f in s['fish'])-100)<0.1
     assert a.post('/api/fishing/upgrade',json={'level':2}).status_code==409
@@ -134,3 +137,13 @@ def test_fishing_catalog_full_coverage_and_weather():
 def test_aquarium_capacity_progression():
     assert [game.tank_capacity(level) for level in (1,4,7,10)]==[3,4,5,6]
     assert len({theme['id'] for theme in game.TANK_THEMES})==4
+
+def test_boss_and_mastery_rules():
+    row={'level':10,'boss_wins':'[]','mastery_claimed':'[]','lake':'abyss','hooked_fish':'leviathan','boss_active':'leviathan'}
+    collection={f[0]:1 for f in game.FISH}
+    assert all(b['ready'] for b in game.boss_data(row,collection))
+    assert all(m['ready'] for m in game.mastery_data(row,collection))
+    assert game.cast_target(row)==game.fight_target('abyss','leviathan')+2
+    row['boss_wins']='["leviathan"]'
+    assert not next(b for b in game.boss_data(row,collection) if b['id']=='leviathan')['ready']
+    assert not any(m['ready'] for m in game.mastery_data(row,{}))
