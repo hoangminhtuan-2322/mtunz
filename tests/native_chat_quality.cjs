@@ -279,3 +279,7 @@ assert(fishingNative.includes("request('boss',{boss:b.id})")&&fishingNative.incl
 assert(cfg.plugins.includes('./plugins/withFishingRefresh'));
 assert(read('mobile/plugins/FishingRefreshModule.java').includes('preferredRefreshRate=selected')&&read('mobile/plugins/FishingRefreshModule.java').includes('preferredRefreshRate=savedRate'));
 console.log('High-refresh window hint, native water animation and boss controls: PASS');
+
+assert(fishingNative.includes("request('skin',{skin:skin.id})")&&fishingNative.includes("request('market',{order:o.id})"));
+assert(fishingNative.includes('data.shop_receipts.map')&&fishingNative.includes('data.skin_color'));
+console.log('Expanded native fishing shop, market, receipts and cosmetic bobber: PASS');

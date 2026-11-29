@@ -7,7 +7,7 @@ const root={innerHTML:'',querySelector(){return null;},querySelectorAll(){return
 const ctx={document:{hidden:false,getElementById:()=>root,addEventListener(){}},
  state:{user:{id:7,is_admin:false},tab:'fishing'},esc:String,Date,Math,Number,clearInterval,setInterval};
 vm.createContext(ctx);vm.runInContext(source,ctx);
-const fixture={bosses:[{id:'crystal',name:'Hộ vệ pha lê',unlock:6,species:6,reward:250,ready:false,complete:false}],mastery:[{id:'quiet',name:'Hồ Tĩnh Lặng',progress:1,target:13,reward:325,ready:false,claimed:false}],coins:200,level:2,caught:1,bag:{minnow:1},collection:{minnow:1},cast:null,
+const fixture={skin:'original',skin_color:'#ee8060',skins:[{id:'original',name:'Phao cổ điển',price:0,unlock:1,color:'#ee8060',description:'Cơ bản'},{id:'mint',name:'Phao bạc hà',price:90,unlock:1,color:'#83dfbd',description:'Xanh'}],owned_skins:['original'],shop_receipts:[],market:[{id:'village',name:'Đơn hàng làng chài',unlock:1,fish_id:'minnow',quantity:5,reward:55,available:1,ready:false,complete:false}],bosses:[{id:'crystal',name:'Hộ vệ pha lê',unlock:6,species:6,reward:250,ready:false,complete:false}],mastery:[{id:'quiet',name:'Hồ Tĩnh Lặng',progress:1,target:13,reward:325,ready:false,claimed:false}],coins:200,level:2,caught:1,bag:{minnow:1},collection:{minnow:1},cast:null,
  lake:'quiet',lakes:[{id:'quiet',name:'Hồ Tĩnh Lặng',unlock:1,description:'Hồ đầu tiên'}],streak:1,best_streak:1,
  weather:{id:'clear',name:'Trời trong',description:'Cân bằng'},bait:'classic',baits:[{id:'classic',name:'Mồi cổ điển',price:0,unlock:1,description:'Cơ bản'}],owned_baits:['classic'],
  gear:'basic',gear_catalog:[{id:'basic',name:'Dây cơ bản',price:0,unlock:1,description:'Khởi đầu'},{id:'float',name:'Phao nhạy',price:100,unlock:2,description:'450 ms'}],owned_gear:['basic'],relaxed:true,
@@ -38,3 +38,11 @@ vm.runInContext("fishingView.section='boss'; renderFishing()",ctx);
 assert(root.innerHTML.includes('Hộ vệ pha lê')&&root.innerHTML.includes('data-boss="crystal"')&&root.innerHTML.includes('data-fish-action="mastery"'));
 assert(source.includes('requestAnimationFrame(frame)')&&source.includes('cancelAnimationFrame(fishingView.timer)')&&source.includes("meter.style.transform='scaleX("));
 console.log('Boss, mastery and refresh-aligned clock: PASS');
+
+vm.runInContext("fishingView.section='shop'; fishingView.shopTab='skin'; renderFishing()",ctx);
+assert(root.innerHTML.includes('Phao bạc hà')&&root.innerHTML.includes('data-skin="mint"')&&!root.innerHTML.includes('Phao nhạy'));
+vm.runInContext("fishingView.shopTab='market'; renderFishing()",ctx);
+assert(root.innerHTML.includes('Đơn hàng làng chài')&&root.innerHTML.includes('data-order="village"'));
+vm.runInContext("fishingView.shopTab='receipts'; renderFishing()",ctx);
+assert(root.innerHTML.includes('Chưa có giao dịch.'));
+console.log('Shop categories, cosmetic purchase, market and receipts: PASS');
