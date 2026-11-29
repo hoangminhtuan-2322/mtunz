@@ -264,3 +264,8 @@ assert(fishingNative.includes("request('bait',{bait:b.id})")&&fishingNative.incl
 assert(fishingNative.includes("request('cancel')")&&fishingNative.includes("phaseRef.current!=='idle'"));
 assert(fishingNative.includes('lastCatch.grams')&&fishingNative.includes('data.records[f.id]'));
 console.log('Fishing progression, safe pause and idle-timer cleanup: PASS');
+
+assert(fishingNative.includes("request('gear',{gear:g.id})")&&fishingNative.includes("request('weekly',{mission:m.id,period:m.period})"));
+assert(fishingNative.includes("request('relaxed',{enabled:!data.relaxed})")&&fishingNative.includes('data.journal.map'));
+assert(fishingNative.includes('Vibration.cancel()')&&fishingNative.includes('hapticsRef.current&&foreground.current'));
+console.log('Fishing equipment, weekly award scope, journal, accessible timing and opt-in haptics: PASS');
