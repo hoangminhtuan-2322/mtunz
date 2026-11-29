@@ -20,6 +20,15 @@ FISH = [
     ('dragon','Cá rồng','epic',650,8,2,'🐉'),
     ('gold','Cá vàng thần thoại','legendary',1100,9,1,'🐠'),
     ('star','Cá sao đại dương','legendary',1800,10,1,'🌟'),
+    ('goby','Cá bống','common',20,1,24,'🐟'),
+    ('eel','Cá chình','uncommon',85,3,10,'🐟'),
+    ('bass','Cá vược','uncommon',90,4,16,'🐟'),
+    ('trout','Cá hồi suối','rare',150,4,9,'🐟'),
+    ('crystal','Cá pha lê','epic',500,6,3,'🐠'),
+    ('tuna','Cá ngừ','uncommon',140,7,19,'🐟'),
+    ('octopus','Bạch tuộc','rare',330,7,9,'🐙'),
+    ('sword','Cá kiếm','epic',780,9,3,'🐟'),
+    ('leviathan','Thủy long cổ đại','legendary',2400,10,1,'🐉'),
 ]
 RODS = [
     ('Cần tre',0),('Cần gỗ',60),('Cần sợi carbon',160),
@@ -31,24 +40,48 @@ def clock_ms():
     return int(time.time()*1000)
 def day_key(ms):
     return datetime.fromtimestamp(ms/1000,timezone(timedelta(hours=7))).date().isoformat()
-def weighted_fish(level):
-    pool=[(f,max(1,f[5]*(12-level) if f[2]=='common' else f[5]*(level+2))) for f in FISH if f[4]<=level]
+LAKES = [
+    {'id':'quiet','name':'Hồ Tĩnh Lặng','unlock':1,'description':'Hồ yên ả cho người mới.'},
+    {'id':'mist','name':'Suối Sương Mù','unlock':4,'description':'Dòng nước mạnh, cá hiếm hơn.'},
+    {'id':'ocean','name':'Vịnh Ánh Sao','unlock':7,'description':'Vùng nước sâu, cá huyền thoại.'},
+]
+HABITATS = {
+    'quiet':{'minnow','carp','perch','tilapia','catfish','koi','goby','eel','gold'},
+    'mist':{'carp','catfish','koi','salmon','bass','trout','crystal','moon','dragon'},
+    'ocean':{'tuna','octopus','puffer','ray','moon','dragon','sword','star','leviathan'},
+}
+def weighted_pool(level,lake='quiet'):
+    return [(f,max(1,f[5]*(12-level) if f[2]=='common' else f[5]*(level+2)))
+            for f in FISH if f[4]<=level and f[0] in HABITATS[lake]]
+def weighted_fish(level,lake='quiet'):
+    pool=weighted_pool(level,lake)
     draw=secrets.randbelow(sum(w for _,w in pool))
     for f,w in pool:
         if draw<w:return f
         draw-=w
     raise RuntimeError('empty fish pool')
+def active_cast(row,now):
+    return bool(row['cast_token'] and now<=row['bite_ms']+row['window_ms'])
+def fight_target(lake):
+    return {'quiet':3,'mist':4,'ocean':5}[lake]
 def data_for(row,now):
     bag=json.loads(row['bag']); collection=json.loads(row['collection'])
     cast=None
-    if row['cast_token'] and now<=row['bite_ms']+row['window_ms']:
-        cast={'token':row['cast_token'],'bite_at':row['bite_ms'],'expires_at':row['bite_ms']+row['window_ms']}
+    if active_cast(row,now):
+        cast={'token':row['cast_token'],'bite_at':row['bite_ms'],'expires_at':row['bite_ms']+row['window_ms'],
+              'stage':row['cast_stage'],'progress':row['fight_progress'],'tension':row['tension'],
+              'target':fight_target(row['lake'])}
+    pool=dict((f[0],w) for f,w in weighted_pool(row['level'],row['lake']))
+    total=sum(pool.values())
     today=day_key(now)
     return {'coins':row['coins'],'level':row['level'],'caught':row['caught'],
             'bag':bag,'collection':collection,'cast':cast,'server_now':now,
+            'lake':row['lake'],'lakes':LAKES,'streak':row['streak'],'best_streak':row['best_streak'],
             'daily':{'caught':row['daily_count'] if row['daily_day']==today else 0,
                      'claimed':bool(row['daily_claimed']) if row['daily_day']==today else False,'target':10,'reward':100},
-            'fish':[{'id':f[0],'name':f[1],'rarity':f[2],'value':f[3],'unlock':f[4],'emoji':f[6]} for f in FISH],
+            'fish':[{'id':f[0],'name':f[1],'rarity':f[2],'value':f[3],'unlock':f[4],'emoji':f[6],
+                     'chance':round(pool.get(f[0],0)*100/total,2),
+                     'lakes':[lake['id'] for lake in LAKES if f[0] in HABITATS[lake['id']]]} for f in FISH],
             'rods':[{'level':i+1,'name':r[0],'price':r[1]} for i,r in enumerate(RODS)]}
 
 class Reel(BaseModel):
@@ -56,6 +89,8 @@ class Reel(BaseModel):
 class Sell(BaseModel):
     fish_id:str=Field(min_length=1,max_length=40)
     quantity:int=Field(ge=1,le=1000)
+class Lake(BaseModel):
+    lake:str=Field(min_length=1,max_length=16)
 class Upgrade(BaseModel):
     level:int=Field(ge=2,le=10)
 
@@ -70,7 +105,19 @@ def install(core):
             bag TEXT NOT NULL DEFAULT '{}', collection TEXT NOT NULL DEFAULT '{}',
             cast_token TEXT, bite_ms BIGINT NOT NULL DEFAULT 0, window_ms INTEGER NOT NULL DEFAULT 0,
             daily_day TEXT NOT NULL DEFAULT '', daily_count INTEGER NOT NULL DEFAULT 0,
-            daily_claimed INTEGER NOT NULL DEFAULT 0)""")
+            daily_claimed INTEGER NOT NULL DEFAULT 0,
+            lake TEXT NOT NULL DEFAULT 'quiet', cast_stage TEXT NOT NULL DEFAULT 'hook',
+            fight_progress INTEGER NOT NULL DEFAULT 0, tension INTEGER NOT NULL DEFAULT 0,
+            streak INTEGER NOT NULL DEFAULT 0,best_streak INTEGER NOT NULL DEFAULT 0)""")
+        # Idempotent migration also supports a database created by the preview.
+        columns={r['name'] for r in c.execute('PRAGMA table_info(fishing_players)').fetchall()}
+        for name,definition in {
+            'lake':"TEXT NOT NULL DEFAULT 'quiet'", 'cast_stage':"TEXT NOT NULL DEFAULT 'hook'",
+            'fight_progress':'INTEGER NOT NULL DEFAULT 0', 'tension':'INTEGER NOT NULL DEFAULT 0',
+            'streak':'INTEGER NOT NULL DEFAULT 0','best_streak':'INTEGER NOT NULL DEFAULT 0',
+        }.items():
+            if name not in columns:
+                c.execute('ALTER TABLE fishing_players ADD COLUMN '+name+' '+definition)
     def user(request,action):
         u=core.current_user(request)
         if u['is_admin']:raise HTTPException(403,'Dùng tài khoản thành viên để chơi.')
@@ -89,6 +136,28 @@ def install(core):
         with db() as c:
             row=lock(c,uid)
             return data_for(row,clock_ms())
+    def miss(c,uid,now,reason):
+        c.execute("UPDATE fishing_players SET cast_token=NULL,cast_stage='hook',fight_progress=0,tension=0,streak=0 WHERE user_id=?",(uid,))
+        return {**state(c,uid,now),'result':{'caught':False,'reason':reason}}
+    def schedule_pull(c,uid,now,row,progress,tension):
+        # Rotate token after every action: a duplicate request cannot count twice.
+        delay=550+secrets.randbelow(650)
+        window=1500+row['level']*85-({'quiet':0,'mist':100,'ocean':200}[row['lake']])
+        c.execute("""UPDATE fishing_players SET cast_token=?,bite_ms=?,window_ms=?,cast_stage='fight',
+                     fight_progress=?,tension=? WHERE user_id=?""",
+                  (secrets.token_urlsafe(18),now+delay,window,progress,tension,uid))
+        return state(c,uid,now)
+    @app.post('/api/fishing/lake')
+    def fishing_lake(request:Request,body:Lake):
+        uid=user(request,'lake')
+        lake=next((l for l in LAKES if l['id']==body.lake),None)
+        if not lake:raise HTTPException(404,'Không có hồ này.')
+        with db() as c:
+            row=lock(c,uid);now=clock_ms()
+            if row['level']<lake['unlock']:raise HTTPException(409,'Cần nâng cấp cần câu để mở hồ.')
+            if active_cast(row,now):raise HTTPException(409,'Kết thúc lượt câu trước khi đổi hồ.')
+            c.execute("UPDATE fishing_players SET lake=?,streak=CASE WHEN cast_token IS NOT NULL THEN 0 ELSE streak END,cast_token=NULL WHERE user_id=?",(body.lake,uid))
+            return state(c,uid,now)
     @app.post('/api/fishing/cast')
     def fishing_cast(request:Request):
         uid=user(request,'cast')
@@ -98,7 +167,8 @@ def install(core):
                 return data_for(row,now)
             bite=now+1800+secrets.randbelow(2500)
             window=1200+row['level']*120
-            c.execute('UPDATE fishing_players SET cast_token=?,bite_ms=?,window_ms=? WHERE user_id=?',
+            c.execute("""UPDATE fishing_players SET cast_token=?,bite_ms=?,window_ms=?,cast_stage='hook',
+                         fight_progress=0,tension=0,streak=CASE WHEN cast_token IS NOT NULL THEN 0 ELSE streak END WHERE user_id=?""",
                       (secrets.token_urlsafe(18),bite,window,uid))
             return state(c,uid,now)
     @app.post('/api/fishing/reel')
@@ -108,16 +178,28 @@ def install(core):
             row=lock(c,uid);now=clock_ms()
             if not row['cast_token'] or body.token!=row['cast_token']:
                 raise HTTPException(409,'Lượt câu đã kết thúc. Hãy tải lại.')
-            c.execute('UPDATE fishing_players SET cast_token=NULL WHERE user_id=?',(uid,))
-            if now<row['bite_ms'] or now>row['bite_ms']+row['window_ms']:
-                return {**state(c,uid,now),'result':{'caught':False,'reason':'early' if now<row['bite_ms'] else 'late'}}
-            f=weighted_fish(row['level']);bag=json.loads(row['bag']);collection=json.loads(row['collection'])
+            if now>row['bite_ms']+row['window_ms']:
+                return miss(c,uid,now,'late')
+            if row['cast_stage']=='hook':
+                if now<row['bite_ms']:return miss(c,uid,now,'early')
+                return schedule_pull(c,uid,now,row,0,20)
+            if now<row['bite_ms']:
+                tension=row['tension']+40
+                if tension>=100:return miss(c,uid,now,'broken')
+                return schedule_pull(c,uid,now,row,row['fight_progress'],tension)
+            progress=row['fight_progress']+1
+            tension=max(0,row['tension']-15)
+            if progress<fight_target(row['lake']):
+                return schedule_pull(c,uid,now,row,progress,tension)
+            f=weighted_fish(row['level'],row['lake']);bag=json.loads(row['bag']);collection=json.loads(row['collection'])
             bag[f[0]]=bag.get(f[0],0)+1;collection[f[0]]=collection.get(f[0],0)+1
             day=day_key(now);count=row['daily_count'] if row['daily_day']==day else 0
             claimed=row['daily_claimed'] if row['daily_day']==day else 0
+            streak=row['streak']+1
             c.execute("""UPDATE fishing_players SET bag=?,collection=?,caught=caught+1,
-                daily_day=?,daily_count=?,daily_claimed=? WHERE user_id=?""",
-                (json.dumps(bag),json.dumps(collection),day,count+1,claimed,uid))
+                daily_day=?,daily_count=?,daily_claimed=?,cast_token=NULL,cast_stage='hook',
+                fight_progress=0,tension=0,streak=?,best_streak=? WHERE user_id=?""",
+                (json.dumps(bag),json.dumps(collection),day,count+1,claimed,streak,max(streak,row['best_streak']),uid))
             return {**state(c,uid,now),'result':{'caught':True,'fish_id':f[0]}}
     @app.post('/api/fishing/sell')
     def fishing_sell(request:Request,body:Sell):
@@ -132,6 +214,15 @@ def install(core):
             c.execute('UPDATE fishing_players SET bag=?,coins=coins+? WHERE user_id=?',
                       (json.dumps(bag),f[3]*body.quantity,uid))
             return state(c,uid,clock_ms())
+    @app.post('/api/fishing/sell-all')
+    def fishing_sell_all(request:Request):
+        uid=user(request,'sell-all')
+        with db() as c:
+            row=lock(c,uid);bag=json.loads(row['bag'])
+            earned=sum(bag.get(f[0],0)*f[3] for f in FISH)
+            if not earned:raise HTTPException(409,'Giỏ cá đang trống.')
+            c.execute("UPDATE fishing_players SET bag='{}',coins=coins+? WHERE user_id=?",(earned,uid))
+            return {**state(c,uid,clock_ms()),'earned':earned}
     @app.post('/api/fishing/upgrade')
     def fishing_upgrade(request:Request,body:Upgrade):
         uid=user(request,'upgrade')
