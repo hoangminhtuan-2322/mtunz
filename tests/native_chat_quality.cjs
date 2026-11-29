@@ -251,3 +251,11 @@ assert(fishingNative.includes("const path='/api/fishing'")&&fishingNative.includ
 assert(fishingNative.includes('sub.remove()')&&fishingNative.includes('clearInterval(timer)'));
 assert(fishingNative.includes('setPhase(next)'));
 console.log('Fishing native timer boundaries, shared server API and cleanup: PASS');
+
+const fightFixture={cast:{stage:'fight',bite_at:2000,expires_at:3500}};
+assert.equal(fishingPhase(fightFixture,1999),'fight_wait');
+assert.equal(fishingPhase(fightFixture,2000),'fight_pull');
+assert.equal(fishingPhase(fightFixture,3501),'idle');
+assert(fishingNative.includes("request('sell-all')")&&fishingNative.includes("request('lake',{lake:l.id})"));
+assert(fishingNative.includes('cast.tension')&&fishingNative.includes('cast.progress'));
+console.log('Multi-stage fishing timing, lake switching and bulk sale: PASS');
