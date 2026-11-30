@@ -46,3 +46,68 @@ assert(root.innerHTML.includes('Đơn hàng làng chài')&&root.innerHTML.includ
 vm.runInContext("fishingView.shopTab='receipts'; renderFishing()",ctx);
 assert(root.innerHTML.includes('Chưa có giao dịch.'));
 console.log('Shop categories, cosmetic purchase, market and receipts: PASS');
+
+vm.runInContext("fishingView.section='collection'; fishingView.collectionFilter='missing'; renderFishing()",ctx);
+assert(root.innerHTML.includes('Không có loài phù hợp bộ lọc.'));
+vm.runInContext("fishingView.collectionFilter='seen'; renderFishing()",ctx);
+assert(root.innerHTML.includes('Cá lòng tong'));
+assert(root.innerHTML.indexOf('data-fish-play')<root.innerHTML.indexOf('class="fish-fight"'));
+assert(source.includes("fresh=await api('/api/fishing')"));
+
+fixture.styles=[{id:'classic',name:'Cân bằng',unlock:1,description:'Tiêu chuẩn'},{id:'trophy',name:'Săn cá quý',unlock:4}];
+fixture.style='classic';
+const offer={id:'survey',lake:'quiet',name:'Khảo sát hệ cá',target:4,reward:95,description:'Câu 4 loài khác nhau'};
+fixture.expedition={offers:[offer],period:'2026-11-23',active:null};
+fixture.cast={stage:'fight',target:4,progress:2,tension:55,can_power:false,can_slacken:true};
+vm.runInContext("fishingView.section='expedition'; renderFishing()",ctx);
+assert.match(root.innerHTML,/data-style="trophy"[^>]+data-locked="true"/);
+assert.match(root.innerHTML,/data-fish-action="expedition\/start"[^>]+data-lake="quiet"/);
+assert.match(root.innerHTML,/data-fish-move="power"/);
+assert.match(root.innerHTML,/data-fish-move="slack"/);
+fixture.expedition.active={...offer,progress:4,token:'expedition-token'};
+vm.runInContext('renderFishing()',ctx);
+assert.match(root.innerHTML,/data-fish-action="expedition\/claim" data-token="expedition-token"/);
+console.log('Fishing styles, tactical reel controls and expedition rewards: PASS');
+
+fixture.water={spot:'reed',depth:'bottom',spots:[
+ {id:'reed',name:'Bờ lau',cue:'Bọt khí nổi sát bờ'},
+ {id:'edge',name:'Rìa dòng chảy',cue:'Gợn nước chạy chéo'}
+],depths:[{id:'surface',name:'Tầng mặt',cue:'Ánh vảy'}, {id:'bottom',name:'Tầng đáy',cue:'Cá lục bùn'}]};
+fixture.cast.behavior={id:'dash',name:'Lao ngang',hint:'Kéo thường khi vào vùng xanh',power_cost:null};
+vm.runInContext('renderFishing()',ctx);
+assert.match(root.innerHTML,/data-spot="reed" data-depth="bottom"[^>]+aria-pressed="true"/);
+assert.match(root.innerHTML,/data-spot="edge" data-depth="bottom"[^>]+aria-pressed="false"/);
+assert.match(root.innerHTML,/fish-water-marker[^>]+data-selected="true"/);
+assert.match(root.innerHTML,/data-pattern="dash"[^>]*><b>Lao ngang/);
+assert.match(root.innerHTML,/Không thể kéo mạnh khi cá lao ngang/);
+console.log('Lake clues, selected depth, map markers and fight behavior: PASS');
+
+fixture.water={
+ spot:'rapid',depth:'surface',
+ current:{id:'high',name:'Dòng dâng',next_name:'Dòng êm',ends_at:1800000000000},
+ spots:[{id:'eddy',name:'Vũng sau đá',cue:'Bọt xoay',pressure:0},{id:'rapid',name:'Luồng nước xiết',cue:'Vệt bọt trắng',pressure:13}],
+ depths:[{id:'surface',name:'Tầng mặt',cue:'Dây chịu trọn sức dòng'}]
+};
+fixture.cast.behavior={id:'dive',name:'Lặn sâu',hint:'Cá đang ghì dây',normal_relief:0,power_cost:58};
+fixture.cast.current={name:'Dòng dâng',pressure:13};
+vm.runInContext('renderFishing()',ctx);
+assert.match(root.innerHTML,/class="fish-current"><b>Dòng dâng/);
+assert.match(root.innerHTML,/Tiếp theo Dòng êm lúc/);
+assert.match(root.innerHTML,/Sức ghì 0 · Nước lặng/);
+assert.match(root.innerHTML,/Sức ghì 13 · Khung kéo hẹp hơn/);
+assert.match(root.innerHTML,/Sức ghì 13 · Kéo thường giữ nguyên độ căng/);
+assert.match(root.innerHTML,/Kéo mạnh thêm 58 điểm căng/);
+console.log('Stream forecast and pressure cues: PASS');
+
+fixture.research={studied:0,total:40,notes:{},milestones:[{target:3,reward:70,ready:false,claimed:false}]};
+vm.runInContext("fishingView.section='research'; renderFishing()",ctx);
+assert.match(root.innerHTML,/data-fish-tab="research" aria-pressed="true"/);
+assert.match(root.innerHTML,/data-fish-action="research\/release" data-fish-id="minnow"/);
+assert.match(root.innerHTML,/data-fish-action="research\/claim" data-target="3" disabled/);
+fixture.research.studied=1;
+fixture.research.notes.minnow={habitats:['quiet'],opening:'Đổi hướng',sites:[{lake:'quiet',spots:['Bờ lau'],depths:['Tầng mặt']}]};
+vm.runInContext('renderFishing()',ctx);
+assert.match(root.innerHTML,/Hồ Tĩnh Lặng · Bờ lau · Tầng mặt/);
+assert.match(root.innerHTML,/Phản ứng mở đầu khi đọc nước: Đổi hướng/);
+assert.doesNotMatch(root.innerHTML,/data-fish-action="research\/release"/);
+console.log('Research release, field notes and milestone controls: PASS');

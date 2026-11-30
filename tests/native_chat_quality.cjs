@@ -238,7 +238,7 @@ assert(chat.includes("invoke('/api/chat/hide','POST'"));
 assert(chat.includes("data.type==='private-messages-hidden'")&&chat.includes('applyPrivateHide(data)'));
 console.log('Native conversation deletion, search and new-message reopening: PASS');
 
-const {fishingPhase}=require('../mobile/src/fishingRules');
+const {fishingMoveAllowed,fishingPhase}=require('../mobile/src/fishingRules');
 assert.equal(fishingPhase(null,0),'idle');
 const castFixture={cast:{bite_at:2000,expires_at:3500}};
 assert.equal(fishingPhase(castFixture,1999),'wait');
@@ -247,7 +247,7 @@ assert.equal(fishingPhase(castFixture,3500),'bite');
 assert.equal(fishingPhase(castFixture,3501),'idle');
 const fishingNative=read('mobile/src/FishingScreen.js');
 assert(chat.includes("tab==='fishing'&&<FishingScreen invoke={invoke}"));
-assert(fishingNative.includes("const path='/api/fishing'")&&fishingNative.includes("request('reel',{token:data.cast.token})"));
+assert(fishingNative.includes("const path='/api/fishing'")&&fishingNative.includes("request('reel',{token:dataRef.current.cast.token})"));
 assert(fishingNative.includes('sub.remove()')&&fishingNative.includes('clearInterval(timerRef.current)'));
 assert(fishingNative.includes('setPhase(next)'));
 console.log('Fishing native timer boundaries, shared server API and cleanup: PASS');
@@ -256,6 +256,13 @@ const fightFixture={cast:{stage:'fight',bite_at:2000,expires_at:3500}};
 assert.equal(fishingPhase(fightFixture,1999),'fight_wait');
 assert.equal(fishingPhase(fightFixture,2000),'fight_pull');
 assert.equal(fishingPhase(fightFixture,3501),'idle');
+const tacticalCast={...fightFixture.cast,can_power:true,can_slacken:true};
+assert(!fishingMoveAllowed(tacticalCast,'fight_wait','power'));
+assert(fishingMoveAllowed(tacticalCast,'fight_pull','power'));
+assert(fishingMoveAllowed(tacticalCast,'fight_wait','slack'));
+assert(!fishingMoveAllowed({...tacticalCast,can_slacken:false},'fight_pull','slack'));
+assert(!fishingMoveAllowed(tacticalCast,'idle','slack'));
+assert(!fishingMoveAllowed(castFixture.cast,'bite','power'));
 assert(fishingNative.includes("request('sell-all')")&&fishingNative.includes("request('lake',{lake:l.id})"));
 assert(fishingNative.includes('cast.tension')&&fishingNative.includes('cast.progress'));
 console.log('Multi-stage fishing timing, lake switching and bulk sale: PASS');
@@ -288,3 +295,24 @@ assert(fishingNative.includes("readOnly?undefined:body||{}"));
 const sharedClient=read('mobile/src/client.js');
 assert(sharedClient.includes("verb !== 'GET' && verb !== 'HEAD'")&&sharedClient.includes('body: hasBody ? JSON.stringify(data) : undefined'));
 console.log('Native GET/HEAD requests omit request bodies across the app: PASS');
+
+assert(fishingNative.includes("const latest=fishingPhase(dataRef.current")&&fishingNative.includes("fresh=await invoke('/api/fishing')"));
+assert(fishingNative.indexOf("  <Button title={busy?'Đang xử lý…':phase")<fishingNative.indexOf("  {fight&&<View"));
+assert(fishingNative.includes('collectionFilter')&&fishingNative.includes('guideDismissed'));
+
+assert(fishingNative.includes("request('water',{spot,depth})"));
+assert(fishingNative.includes('disabled={busy||phase!==\'idle\'} request={request}/>'));
+assert(fishingNative.includes('{behavior.hint}'));
+assert(!fishingMoveAllowed({...fightFixture.cast,can_power:false},'fight_pull','power'));
+console.log('Native lake selection and pattern-driven reel availability: PASS');
+
+assert(fishingNative.includes('current.next_name')&&fishingNative.includes('current.ends_at'));
+assert(fishingNative.includes('Sức ghì {spot.pressure}'));
+assert(fishingNative.includes('Sức ghì {current.pressure}')&&fishingNative.includes('behavior.normal_relief'));
+console.log('Native stream forecast and locked-current battle cues: PASS');
+
+assert(fishingNative.includes("request('research/release',{fish_id:fish.id})"));
+assert(fishingNative.includes("request('research/claim',{target:item.target})"));
+assert(fishingNative.includes('!data.research.notes[caughtId]'));
+assert(fishingNative.includes('note.sites.map'));
+console.log('Native research release, habitat notes and one-time milestones: PASS');
