@@ -2701,7 +2701,7 @@ function selectPublicAndroidRelease(rows){
 }
 async function showAndroidDownload(){
   const controller=new AbortController();
-  const timer=setTimeout(()=>controller.abort(),3000);
+  const timer=setTimeout(()=>controller.abort(),6000);
   let release;
   try{
     release=await api('/api/mobile/release',{signal:controller.signal});
@@ -2709,7 +2709,7 @@ async function showAndroidDownload(){
   finally{clearTimeout(timer);}
   if(!validAndroidRelease(release)){
     const fallback=new AbortController();
-    const deadline=setTimeout(()=>fallback.abort(),2500);
+    const deadline=setTimeout(()=>fallback.abort(),5000);
     try{
       const floor=await api('/static/android-release-floor.json',{signal:fallback.signal});
       if(validAndroidRelease(floor))release={...floor,stale:true};
