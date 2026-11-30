@@ -98,3 +98,16 @@ assert.match(root.innerHTML,/Sức ghì 13 · Khung kéo hẹp hơn/);
 assert.match(root.innerHTML,/Sức ghì 13 · Kéo thường giữ nguyên độ căng/);
 assert.match(root.innerHTML,/Kéo mạnh thêm 58 điểm căng/);
 console.log('Stream forecast and pressure cues: PASS');
+
+fixture.research={studied:0,total:40,notes:{},milestones:[{target:3,reward:70,ready:false,claimed:false}]};
+vm.runInContext("fishingView.section='research'; renderFishing()",ctx);
+assert.match(root.innerHTML,/data-fish-tab="research" aria-pressed="true"/);
+assert.match(root.innerHTML,/data-fish-action="research\/release" data-fish-id="minnow"/);
+assert.match(root.innerHTML,/data-fish-action="research\/claim" data-target="3" disabled/);
+fixture.research.studied=1;
+fixture.research.notes.minnow={habitats:['quiet'],opening:'Đổi hướng',sites:[{lake:'quiet',spots:['Bờ lau'],depths:['Tầng mặt']}]};
+vm.runInContext('renderFishing()',ctx);
+assert.match(root.innerHTML,/Hồ Tĩnh Lặng · Bờ lau · Tầng mặt/);
+assert.match(root.innerHTML,/Phản ứng mở đầu khi đọc nước: Đổi hướng/);
+assert.doesNotMatch(root.innerHTML,/data-fish-action="research\/release"/);
+console.log('Research release, field notes and milestone controls: PASS');

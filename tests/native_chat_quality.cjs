@@ -310,3 +310,9 @@ assert(fishingNative.includes('current.next_name')&&fishingNative.includes('curr
 assert(fishingNative.includes('Sức ghì {spot.pressure}'));
 assert(fishingNative.includes('Sức ghì {current.pressure}')&&fishingNative.includes('behavior.normal_relief'));
 console.log('Native stream forecast and locked-current battle cues: PASS');
+
+assert(fishingNative.includes("request('research/release',{fish_id:fish.id})"));
+assert(fishingNative.includes("request('research/claim',{target:item.target})"));
+assert(fishingNative.includes('!data.research.notes[caughtId]'));
+assert(fishingNative.includes('note.sites.map'));
+console.log('Native research release, habitat notes and one-time milestones: PASS');

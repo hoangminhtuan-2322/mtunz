@@ -135,6 +135,20 @@ def water_label(lake, spot, depth):
     return None
 
 
+def research_water_notes(fish_id, habitats):
+    result = []
+    for lake in habitats:
+        if lake not in WATER_MAPS:
+            continue
+        spots, depths = WATER_MAPS[lake]
+        result.append({
+            'lake': lake,
+            'spots': [place['name'] for place in spots.values() if fish_id in place['fish']],
+            'depths': [place['name'] for place in depths.values() if fish_id in place['fish']],
+        })
+    return result
+
+
 def fish_pattern(fish_id, progress):
     if fish_id in DIVE_SPECIES:
         sequence = ('dive', 'dash', 'turn')

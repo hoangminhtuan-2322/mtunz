@@ -494,3 +494,47 @@ def test_mist_stream_freezes_current_for_a_cast_and_remembers_spots(monkeypatch)
     post('cancel')
     post('water',{'spot':'','depth':'surface'})
     assert post('cast')['cast']['current'] is None
+
+
+def test_research_releases_a_single_fish_and_awards_milestones_once():
+    admin=logged_admin()
+    player=register_user(admin,'researcher')
+    other=register_user(admin,'researchguest')
+    assert player.get('/api/fishing').json()['research']['studied']==0
+    with db() as conn:
+        conn.execute('UPDATE fishing_players SET bag=?,collection=?,caught=5',
+                     ('{"carp":2,"perch":1,"minnow":1,"silver":1}',
+                      '{"carp":2,"perch":1,"minnow":1,"silver":1}'))
+
+    def release(client, fish):
+        return client.post('/api/fishing/research/release',json={'fish_id':fish})
+
+    def claim(target):
+        return player.post('/api/fishing/research/claim',json={'target':target})
+
+    assert claim(3).status_code==409
+    assert claim(2).status_code==422
+    assert release(other,'carp').status_code==409
+    assert release(player,'legendary_missing').status_code==409
+    first=release(player,'carp')
+    assert first.status_code==200
+    first=first.json()
+    assert first['bag']['carp']==1
+    assert first['collection']['carp']==2 and first['caught']==5 and first['coins']==0
+    note=first['research']['notes']['carp']
+    assert note['habitats']==['quiet','mist']
+    assert note['opening']=='Lặn sâu'
+    assert note['sites'][1]=={'lake':'mist','spots':['Vũng sau đá'],'depths':['Tầng đáy']}
+    assert release(player,'carp').status_code==409
+    assert player.get('/api/fishing').json()['bag']['carp']==1
+    assert release(player,'perch').status_code==200
+    assert release(player,'minnow').status_code==200
+    assert player.get('/api/fishing').json()['research']['milestones'][0]['ready']
+    reward=claim(3).json()
+    assert reward['earned']==70 and reward['coins']==70 and reward['research']['studied']==3
+    assert reward['research']['milestones'][0]['claimed']
+    assert claim(3).status_code==409 and claim(8).status_code==409
+
+    assert player.post('/api/fishing/sell',json={'fish_id':'silver','quantity':1}).status_code==200
+    assert release(player,'silver').status_code==409
+    assert other.get('/api/fishing').json()['research']['studied']==0

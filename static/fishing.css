@@ -49,3 +49,5 @@
 .fish-current{display:flex;gap:6px 12px;align-items:baseline;flex-wrap:wrap;margin:0 0 10px}
 .fish-current span,.fish-water-spot small,.fish-current-cue{color:#bcdfd3;font-size:.8rem}
 .fish-current-cue{display:block;margin-top:4px}
+
+.fish-release-catch{display:block;margin-top:8px}

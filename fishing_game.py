@@ -8,7 +8,7 @@ from typing import Literal
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, Field
 from fishing_water import (CURRENTS, WATER_MAPS, current_phase, current_pressure, fish_pattern,
-                           water_label, water_state, weight_at)
+                           research_water_notes, water_label, water_state, weight_at)
 
 FISH = [
     ('minnow','Cá lòng tong','common',8,1,38,'🐟'),
@@ -188,6 +188,7 @@ EXPEDITIONS = {
 HEAVY_TENSION = 35
 SLACK_REDUCTION = 35
 WATER_COLUMNS = {'quiet': ('water_spot', 'water_depth'), 'mist': ('stream_spot', 'stream_depth')}
+RESEARCH_MILESTONES = {3:70,8:160,16:350,28:650,40:1200}
 
 
 def weather_for(now,lake):
@@ -325,6 +326,24 @@ def fish_record(f):
     # Integer grams avoid float/storage drift. Fantasy fish are deliberately bounded.
     cap={'common':800,'uncommon':2500,'rare':8000,'epic':18000,'legendary':45000}[f[2]]
     return cap//10+secrets.randbelow(cap-cap//10+1)
+
+
+@lru_cache(maxsize=len(FISH))
+def fish_research_notes(fish_id):
+    habitats=[lake['id'] for lake in LAKES if fish_id in HABITATS[lake['id']]]
+    sites=research_water_notes(fish_id,habitats)
+    return {'habitats':habitats,'sites':sites,
+            'opening':fish_pattern(fish_id,0)['name'] if sites else None}
+
+
+def research_data(row):
+    released=json.loads(row['research_released'])
+    claimed=set(json.loads(row['research_claimed']))
+    studied=len(released)
+    return {'studied':studied,'total':len(FISH),'notes':{fish:fish_research_notes(fish) for fish in released},
+            'milestones':[{'target':target,'reward':reward,'claimed':target in claimed,
+                           'ready':studied>=target and target not in claimed}
+                          for target,reward in RESEARCH_MILESTONES.items()]}
 def data_for(row,now):
     bag=json.loads(row['bag']); collection=json.loads(row['collection'])
     cast=None
@@ -359,6 +378,7 @@ def data_for(row,now):
             'weather':weather,'bait':row['bait'],'baits':BAITS,'owned_baits':json.loads(row['owned_baits']),
             'style':row['style'],'styles':[{'id':key,**value} for key,value in STYLES.items()],
             'water':water_state(row['lake'],spot,depth,weather['id'],now),
+            'research':research_data(row),
             'expedition':expedition_state(row,now),
             'records':json.loads(row['records']),'perfect_count':row['perfect_count'],
             'gear':row['gear'],'gear_catalog':GEAR,'owned_gear':json.loads(row['owned_gear']),
@@ -395,6 +415,10 @@ class ExpeditionAction(BaseModel):
 class Sell(BaseModel):
     fish_id:str=Field(min_length=1,max_length=40)
     quantity:int=Field(ge=1,le=1000)
+class ResearchRelease(BaseModel):
+    fish_id:str=Field(min_length=1,max_length=40)
+class ResearchClaim(BaseModel):
+    target:Literal[3,8,16,28,40]
 class Lake(BaseModel):
     lake:str=Field(min_length=1,max_length=16)
 class Bait(BaseModel):
@@ -463,6 +487,7 @@ def install(core):
             'water_spot':"TEXT NOT NULL DEFAULT ''",'water_depth':"TEXT NOT NULL DEFAULT 'surface'",
             'stream_spot':"TEXT NOT NULL DEFAULT ''",'stream_depth':"TEXT NOT NULL DEFAULT 'surface'",
             'cast_current':"TEXT NOT NULL DEFAULT ''",
+            'research_released':"TEXT NOT NULL DEFAULT '[]'",'research_claimed':"TEXT NOT NULL DEFAULT '[]'",
             'expedition':"TEXT NOT NULL DEFAULT '{}'",'expedition_claimed_week':"TEXT NOT NULL DEFAULT ''",
         }.items():
             if name not in columns:
@@ -809,6 +834,37 @@ def install(core):
                  advance_expedition(row,f,perfect),uid))
             return {**state(c,uid,now),'result':{'caught':True,'fish_id':f[0],'grams':grams,
                    'first':first,'record':record,'perfect':perfect,'boss':boss_id or None,'bonus':bonus}}
+    @app.post('/api/fishing/research/release')
+    def fishing_research_release(request:Request,body:ResearchRelease):
+        uid=user(request,'research')
+        with db() as c:
+            row=lock(c,uid)
+            released=json.loads(row['research_released'])
+            bag=json.loads(row['bag'])
+            if body.fish_id in released:
+                raise HTTPException(409,'Loài này đã được ghi vào sổ nghiên cứu.')
+            if body.fish_id not in bag or bag[body.fish_id]<1:
+                raise HTTPException(409,'Giỏ không còn cá này để thả.')
+            bag[body.fish_id]-=1
+            if not bag[body.fish_id]:
+                del bag[body.fish_id]
+            released.append(body.fish_id)
+            c.execute('UPDATE fishing_players SET bag=?,research_released=? WHERE user_id=?',
+                      (json.dumps(bag),json.dumps(released),uid))
+            return state(c,uid,clock_ms())
+    @app.post('/api/fishing/research/claim')
+    def fishing_research_claim(request:Request,body:ResearchClaim):
+        uid=user(request,'research')
+        with db() as c:
+            row=lock(c,uid)
+            claimed=json.loads(row['research_claimed'])
+            if body.target in claimed or len(json.loads(row['research_released']))<body.target:
+                raise HTTPException(409,'Chưa đạt hoặc đã nhận thưởng mốc nghiên cứu này.')
+            claimed.append(body.target)
+            reward=RESEARCH_MILESTONES[body.target]
+            c.execute('UPDATE fishing_players SET research_claimed=?,coins=coins+? WHERE user_id=?',
+                      (json.dumps(claimed),reward,uid))
+            return {**state(c,uid,clock_ms()),'earned':reward}
     @app.post('/api/fishing/sell')
     def fishing_sell(request:Request,body:Sell):
         uid=user(request,'sell')
