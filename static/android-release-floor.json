@@ -3,9 +3,9 @@
   "platform": "android",
   "package": "com.mtunz.web",
   "version": "1.0.0",
-  "version_code": 42,
-  "size_bytes": 140638000,
-  "published_at": "2026-11-26T22:19:25Z",
-  "download_url": "https://github.com/hoangminhtuan-2322/mtunz/releases/download/android-v1.0.0-code42/mtunz-android-v1.0.0-code42.apk",
-  "sha256": "d32f8ffd7a3f802cd74a41251ef2f75d1e4c2c0a187316a2a19fd7a4a28019dd"
+  "version_code": 48,
+  "size_bytes": 140689596,
+  "published_at": "2026-11-30T15:37:33Z",
+  "download_url": "https://github.com/hoangminhtuan-2322/mtunz/releases/download/android-v1.0.0-code48/mtunz-android-v1.0.0-code48.apk",
+  "sha256": "e0d2c727ec2e6312e88ad677bca79977bf429ca2b7566f128b661f4a16463b9a"
 }

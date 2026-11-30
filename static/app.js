@@ -1185,7 +1185,7 @@ function appRail(){
     </div>
   </aside>`;
 }
-function sideBar(){return `<aside class="side"><div class="side-top"><div class="row between"><h2>Tin nhắn <span style="color:var(--brand)">.</span></h2><button class="btn circle ghost" title="Tìm bạn bè" data-act="app-tab" data-tab="friends">${icon('add',19)}</button></div>
+function sideBar(){return `<aside class="side"><div class="side-top"><div class="row between"><h2>Tin nhắn <span style="color:var(--brand)">.</span></h2><div class="row side-top-actions"><button type="button" class="btn ghost sm" data-act="app-tab" data-tab="fishing">${icon('grid',16)} Câu cá</button><button class="btn circle ghost" title="Tìm bạn bè" data-act="app-tab" data-tab="friends">${icon('add',19)}</button></div></div>
   <div class="field" style="margin-top:23px;margin-bottom:0"><input class="input" id="side-filter" placeholder="Tìm cuộc trò chuyện..." value="${esc(state.sideFilter||'')}" autocomplete="off"></div></div>
   <div class="side-scroll" id="side-items">${sideBody()}</div>
   <div class="side-bottom"><div class="row" style="font-size:11px;color:var(--muted)"><span class="dot"></span> Nhắn tin trực tiếp, không cần tải lại</div></div></aside>`;}
@@ -2701,19 +2701,37 @@ function selectPublicAndroidRelease(rows){
 }
 async function showAndroidDownload(){
   const controller=new AbortController();
-  const timer=setTimeout(()=>controller.abort(),6000);
-  const floor={"available":true,"platform":"android","package":"com.mtunz.web","version":"1.0.0","version_code":42,"size_bytes":140638000,"published_at":"2026-11-26T22:19:25Z","download_url":"https://github.com/hoangminhtuan-2322/mtunz/releases/download/android-v1.0.0-code42/mtunz-android-v1.0.0-code42.apk","sha256":"d32f8ffd7a3f802cd74a41251ef2f75d1e4c2c0a187316a2a19fd7a4a28019dd"};
-  let release={...floor,stale:true};
-  const candidates=await Promise.allSettled([
-    api('/api/mobile/release',{signal:controller.signal}),
-    fetch('https://api.github.com/repos/hoangminhtuan-2322/mtunz/releases?per_page=100',{signal:controller.signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',headers:{Accept:'application/vnd.github+json'}})
-      .then(response=>{if(!response.ok)throw Error('catalog');return response.json();}).then(selectPublicAndroidRelease)
-  ]);
-  clearTimeout(timer);
-  for(const candidate of candidates){
-    const r=candidate.status==='fulfilled'?candidate.value:null;
-    if(validAndroidRelease(r)&&(r.version_code>release.version_code||
-      r.version_code===release.version_code&&!r.stale))release=r;
+  const timer=setTimeout(()=>controller.abort(),3000);
+  let release;
+  try{
+    release=await api('/api/mobile/release',{signal:controller.signal});
+  }catch{}
+  finally{clearTimeout(timer);}
+  if(!validAndroidRelease(release)){
+    const fallback=new AbortController();
+    const deadline=setTimeout(()=>fallback.abort(),2500);
+    try{
+      const floor=await api('/static/android-release-floor.json',{signal:fallback.signal});
+      if(validAndroidRelease(floor))release={...floor,stale:true};
+    }catch{}
+    finally{clearTimeout(deadline);}
+  }
+  if(!validAndroidRelease(release)){
+    modal({title:'Tải ứng dụng Android',description:'Danh mục APK tạm thời chưa mở được.',
+      confirm:'Mở trang phát hành',cancel:'Đóng',
+      handler:()=>window.location.assign('https://github.com/hoangminhtuan-2322/mtunz/releases')});
+    return;
+  }
+  if(release.stale){
+    const direct=new AbortController();
+    const deadline=setTimeout(()=>direct.abort(),1500);
+    try{
+      const response=await fetch('https://api.github.com/repos/hoangminhtuan-2322/mtunz/releases?per_page=100',{
+        signal:direct.signal,credentials:'omit',referrerPolicy:'no-referrer',headers:{Accept:'application/vnd.github+json'}});
+      const live=response.ok?selectPublicAndroidRelease(await response.json()):null;
+      if(live&&live.version_code>=release.version_code)release=live;
+    }catch{}
+    finally{clearTimeout(deadline);}
   }
   const version=release.version,code=release.version_code;
   const size=Number.isFinite(release.size_bytes)?(release.size_bytes/1000000).toFixed(1)+' MB':'';

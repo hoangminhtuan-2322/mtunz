@@ -34,7 +34,12 @@ const {chromium}=require('playwright-core');
     }));
     renderApp();
    });
+   await page.locator('.side-top-actions').getByRole('button',{name:'Câu cá',exact:true}).click();
+   await page.locator('#fishing-root').waitFor();
+   await page.evaluate(()=>goTab('messages'));
    if(width<800){
+    await page.unroute('**/api/mobile/release');
+    await page.route('**/api/mobile/release',route=>route.fulfill({status:503,json:{detail:'catalog offline'}}));
     await page.evaluate(()=>{state.tab='settings';renderApp();});
     await page.locator('.mobile-android-download').click();
     await page.getByRole('dialog').getByText('Build '+floor.version_code,{exact:false}).waitFor();
