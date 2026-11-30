@@ -7,7 +7,8 @@ from datetime import date, datetime, timezone, timedelta
 from typing import Literal
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, Field
-from fishing_water import fish_pattern, water_label, water_state, weight_at
+from fishing_water import (CURRENTS, WATER_MAPS, current_phase, current_pressure, fish_pattern,
+                           water_label, water_state, weight_at)
 
 FISH = [
     ('minnow','Cá lòng tong','common',8,1,38,'🐟'),
@@ -186,6 +187,7 @@ EXPEDITIONS = {
 }
 HEAVY_TENSION = 35
 SLACK_REDUCTION = 35
+WATER_COLUMNS = {'quiet': ('water_spot', 'water_depth'), 'mist': ('stream_spot', 'stream_depth')}
 
 
 def weather_for(now,lake):
@@ -193,7 +195,7 @@ def weather_for(now,lake):
     index=next(i for i,l in enumerate(LAKES) if l['id']==lake)
     return WEATHERS[(now//7200000+index)%len(WEATHERS)]
 @lru_cache(maxsize=1200)
-def weighted_pool(level,lake='quiet',bait='classic',weather='clear',style='classic',spot='',depth='surface'):
+def weighted_pool(level,lake='quiet',bait='classic',weather='clear',style='classic',spot='',depth='surface',current=''):
     pool=[]
     for f in FISH:
         if f[4]>level or f[0] not in HABITATS[lake]:continue
@@ -210,12 +212,11 @@ def weighted_pool(level,lake='quiet',bait='classic',weather='clear',style='class
         if weather=='rain' and rarity in ('uncommon','rare'):weight=weight*5//4
         if weather=='moon' and rarity=='epic':weight=weight*3//2
         if style=='trophy' and rarity in ('rare','epic','legendary'):weight*=2
-        if lake=='quiet':
-            weight=weight_at(f[0],weight,spot,depth,weather)
+        weight=weight_at(lake,f[0],weight,spot,depth,weather,current)
         pool.append((f,max(1,weight)))
     return tuple(pool)
-def weighted_fish(level,lake='quiet',bait='classic',weather='clear',style='classic',spot='',depth='surface'):
-    pool=weighted_pool(level,lake,bait,weather,style,spot,depth)
+def weighted_fish(level,lake='quiet',bait='classic',weather='clear',style='classic',spot='',depth='surface',current=''):
+    pool=weighted_pool(level,lake,bait,weather,style,spot,depth,current)
     draw=secrets.randbelow(sum(w for _,w in pool))
     for f,w in pool:
         if draw<w:return f
@@ -237,13 +238,28 @@ ACHIEVEMENTS=(
     ('veteran','Ngư thủ kỳ cựu',100,300,'caught'),
     ('atlas','Bách khoa thủy sinh',40,1000,'species'),
 )
+def water_choice(row):
+    columns=WATER_COLUMNS.get(row['lake'])
+    return (row[columns[0]],row[columns[1]]) if columns else ('','surface')
+
+
 def reads_water(row):
-    return row['lake']=='quiet' and bool(row['water_spot']) and not row['boss_active']
+    return not row['boss_active'] and bool(water_choice(row)[0])
+
+
+def cast_pressure(row):
+    spot,depth=water_choice(row)
+    return current_pressure(spot,depth,row['cast_current'])
 
 
 def cast_behavior(row):
     if reads_water(row):
-        return fish_pattern(row['hooked_fish'],row['fight_progress'])
+        pattern=fish_pattern(row['hooked_fish'],row['fight_progress'])
+        pressure=cast_pressure(row)
+        pattern['normal_relief']=max(0,pattern['normal_relief']-pressure)
+        if pattern['power_cost'] is not None:
+            pattern['power_cost']+=pressure
+        return pattern
     return None
 
 
@@ -322,24 +338,27 @@ def data_for(row,now):
               'can_slacken':fighting and not row['slack_used'] and row['tension']>=SLACK_REDUCTION,
               'can_power':fighting and can_power_reel(row,target,behavior['power_cost'] if behavior else HEAVY_TENSION),
               'behavior':behavior,
+              'current':{'name':CURRENTS[row['cast_current']]['name'],'pressure':cast_pressure(row)}
+              if row['cast_current'] else None,
               'rarity_hint':next((f[2] for f in FISH if f[0]==row['hooked_fish']),None) if fighting else None}
     weather=weather_for(now,row['lake'])
-    spot=row['water_spot'] if row['lake']=='quiet' else ''
-    depth=row['water_depth'] if spot else 'surface'
-    pool={f[0]:w for f,w in weighted_pool(row['level'],row['lake'],row['bait'],weather['id'],row['style'],spot,depth)}
+    spot,depth=water_choice(row)
+    current=current_phase(now)[0] if row['lake']=='mist' and spot else ''
+    pool={f[0]:w for f,w in weighted_pool(row['level'],row['lake'],row['bait'],weather['id'],row['style'],spot,depth,current)}
     total=sum(pool.values())
     today=day_key(now)
     journal=json.loads(row['journal'])
     for entry in journal:
-        label=water_label(entry.get('spot'),entry.get('depth'))
+        label=water_label(entry.get('lake'),entry.get('spot'),entry.get('depth'))
         if label:
-            entry['water_label']=label
+            current_at_catch=CURRENTS.get(entry.get('current'))
+            entry['water_label']=f"{label} · {current_at_catch['name']}" if current_at_catch else label
     return {'coins':row['coins'],'level':row['level'],'caught':row['caught'],
             'bag':bag,'collection':collection,'cast':cast,'server_now':now,
             'lake':row['lake'],'lakes':LAKES,'streak':row['streak'],'best_streak':row['best_streak'],
             'weather':weather,'bait':row['bait'],'baits':BAITS,'owned_baits':json.loads(row['owned_baits']),
             'style':row['style'],'styles':[{'id':key,**value} for key,value in STYLES.items()],
-            'water':water_state(spot,depth,weather['id']) if row['lake']=='quiet' else None,
+            'water':water_state(row['lake'],spot,depth,weather['id'],now),
             'expedition':expedition_state(row,now),
             'records':json.loads(row['records']),'perfect_count':row['perfect_count'],
             'gear':row['gear'],'gear_catalog':GEAR,'owned_gear':json.loads(row['owned_gear']),
@@ -365,7 +384,7 @@ class Reel(BaseModel):
 class Style(BaseModel):
     style:Literal['classic','swift','trophy']
 class WaterChoice(BaseModel):
-    spot:Literal['','reed','edge']
+    spot:Literal['','reed','edge','eddy','rapid']
     depth:Literal['surface','bottom']
 class ExpeditionStart(BaseModel):
     expedition:Literal['survey','precision','rare']
@@ -442,6 +461,8 @@ def install(core):
             'shop_receipts':"TEXT NOT NULL DEFAULT '[]'",'market_done':"TEXT NOT NULL DEFAULT '[]'",
             'style':"TEXT NOT NULL DEFAULT 'classic'",'slack_used':'INTEGER NOT NULL DEFAULT 0',
             'water_spot':"TEXT NOT NULL DEFAULT ''",'water_depth':"TEXT NOT NULL DEFAULT 'surface'",
+            'stream_spot':"TEXT NOT NULL DEFAULT ''",'stream_depth':"TEXT NOT NULL DEFAULT 'surface'",
+            'cast_current':"TEXT NOT NULL DEFAULT ''",
             'expedition':"TEXT NOT NULL DEFAULT '{}'",'expedition_claimed_week':"TEXT NOT NULL DEFAULT ''",
         }.items():
             if name not in columns:
@@ -596,7 +617,7 @@ def install(core):
         window=1650+(row['level']-1)*120+timing_bonus(row)+style['window_ms']-({'quiet':0,'mist':100,'sunset':150,'ocean':200,'abyss':250}[row['lake']])
         if reads_water(row):
             delay+=250
-            window+=500
+            window+=500-cast_pressure(row)*25
         c.execute("""UPDATE fishing_players SET cast_token=?,bite_ms=?,window_ms=?,cast_stage='fight',
                      fight_progress=?,tension=? WHERE user_id=?""",
                   (secrets.token_urlsafe(18),now+delay,window,progress,tension,uid))
@@ -606,11 +627,13 @@ def install(core):
         uid=user(request,'water')
         with db() as c:
             row=lock(c,uid);now=clock_ms()
-            if row['lake']!='quiet':
-                raise HTTPException(409,'Đọc mặt nước hiện có ở Hồ Tĩnh Lặng.')
+            lake=row['lake']
+            if lake not in WATER_COLUMNS or (body.spot and body.spot not in WATER_MAPS[lake][0]):
+                raise HTTPException(409,'Điểm câu này không có ở hồ hiện tại.')
             if active_cast(row,now):
                 raise HTTPException(409,'Kết thúc lượt câu trước khi đổi điểm hoặc độ sâu.')
-            c.execute('UPDATE fishing_players SET water_spot=?,water_depth=? WHERE user_id=?',
+            spot_column,depth_column=WATER_COLUMNS[lake]
+            c.execute(f'UPDATE fishing_players SET {spot_column}=?,{depth_column}=? WHERE user_id=?',
                       (body.spot,body.depth if body.spot else 'surface',uid))
             return state(c,uid,now)
     @app.post('/api/fishing/style')
@@ -690,7 +713,7 @@ def install(core):
             bite=now+1600+secrets.randbelow(1000)
             window=1650+(row['level']-1)*120+timing_bonus(row)
             c.execute("""UPDATE fishing_players SET lake=?,cast_token=?,bite_ms=?,window_ms=?,cast_stage='hook',
-                         fight_progress=0,tension=0,hooked_fish=?,boss_active=?,fight_mistakes=0,slack_used=0,
+                         fight_progress=0,tension=0,hooked_fish=?,boss_active=?,fight_mistakes=0,slack_used=0,cast_current='',
                          streak=CASE WHEN cast_token IS NOT NULL THEN 0 ELSE streak END WHERE user_id=?""",
                       (boss['lake'],secrets.token_urlsafe(18),bite,window,boss['id'],boss['id'],uid))
             return state(c,uid,now)
@@ -704,12 +727,14 @@ def install(core):
             style=STYLES[row['style']]
             bite=now+1200+secrets.randbelow(1700)+style['delay_ms']
             window=1650+(row['level']-1)*120+timing_bonus(row)+style['window_ms']
-            spot=row['water_spot'] if row['lake']=='quiet' else ''
-            depth=row['water_depth'] if spot else 'surface'
-            hooked=weighted_fish(row['level'],row['lake'],row['bait'],weather_for(now,row['lake'])['id'],row['style'],spot,depth)
+            spot,depth=water_choice(row)
+            current=current_phase(now)[0] if row['lake']=='mist' and spot else ''
+            window-=current_pressure(spot,depth,current)*25
+            hooked=weighted_fish(row['level'],row['lake'],row['bait'],weather_for(now,row['lake'])['id'],row['style'],spot,depth,current)
             c.execute("""UPDATE fishing_players SET cast_token=?,bite_ms=?,window_ms=?,cast_stage='hook',
-                         fight_progress=0,tension=0,hooked_fish=?,boss_active='',fight_mistakes=0,slack_used=0,streak=CASE WHEN cast_token IS NOT NULL THEN 0 ELSE streak END WHERE user_id=?""",
-                      (secrets.token_urlsafe(18),bite,window,hooked[0],uid))
+                         fight_progress=0,tension=0,hooked_fish=?,boss_active='',fight_mistakes=0,slack_used=0,
+                         cast_current=?,streak=CASE WHEN cast_token IS NOT NULL THEN 0 ELSE streak END WHERE user_id=?""",
+                      (secrets.token_urlsafe(18),bite,window,hooked[0],current,uid))
             return state(c,uid,now)
     @app.post('/api/fishing/reel')
     def fishing_reel(request:Request,body:Reel):
@@ -763,7 +788,10 @@ def install(core):
             journal=json.loads(row['journal'])
             entry={'fish_id':f[0],'grams':grams,'at':now,'lake':row['lake'],'perfect':perfect}
             if behavior:
-                entry.update(spot=row['water_spot'],depth=row['water_depth'])
+                spot,depth=water_choice(row)
+                entry.update(spot=spot,depth=depth)
+                if row['cast_current']:
+                    entry['current']=row['cast_current']
             journal.insert(0,entry)
             journal=journal[:16]
             wins=json.loads(row['boss_wins']);boss_id=row['boss_active'];bonus=0

@@ -63,14 +63,20 @@ function FishingStyles({data,disabled,request}){
 function FishingWater({water,disabled,request}){
  if(!water)return null;
  const choose=(spot,depth)=>request('water',{spot,depth});
+ const current=water.current;
  return <View style={s.panel}>
   <Text style={s.heading}>Đọc mặt nước</Text>
+  {current&&<View>
+   <Text style={s.label}>{current.name}</Text>
+   <Text style={s.muted}>Tiếp theo {current.next_name} lúc {new Date(current.ends_at).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Ho_Chi_Minh'})}</Text>
+  </View>}
   <View style={s.tabs}>{water.spots.map(spot=>{
    const selected=spot.id===water.spot;
    return <Pressable key={spot.id} accessibilityRole="button" accessibilityState={{selected,disabled:disabled||selected}}
     disabled={disabled||selected} onPress={()=>choose(spot.id,water.depth)} style={[waterStyle.spot,selected&&waterStyle.selected]}>
     <Text style={s.label}>{spot.name}</Text>
     <Text style={s.muted}>{spot.cue}</Text>
+    {current&&<Text style={s.muted}>Sức ghì {spot.pressure} · {spot.pressure?'Khung kéo hẹp hơn':'Nước lặng'}</Text>}
    </Pressable>;
   })}</View>
   <View style={s.tabs}>{water.depths.map(depth=>{
@@ -91,8 +97,8 @@ const waterStyle=StyleSheet.create({
  depth:{minHeight:44,justifyContent:'center'},
  marker:{position:'absolute',top:'73%',width:24,height:8,borderWidth:1,borderStyle:'dashed',borderColor:'#ecf3ce95',borderRadius:5},
  marked:{borderWidth:2,borderStyle:'solid',borderColor:'#d6ffe0'},
- reedLine:{width:'9%'},
- reedBobber:{left:'32%'},
+ bankLine:{width:'9%'},
+ bankBobber:{left:'32%'},
  behavior:{backgroundColor:'#1a3943',borderLeftWidth:3,borderLeftColor:'#91d8b4',borderRadius:5,padding:8,gap:4},
 });
 function Expeditions({data,busy,phase,request}){
@@ -166,6 +172,8 @@ export default function FishingScreen({invoke,onBack}){
  const rod=data?.rods[data.level-1],next=data?.rods[data.level],lake=data?.lakes.find(l=>l.id===data.lake),fight=data?.cast?.stage==='fight'&&phase.startsWith('fight_'),cast=data?.cast;
  const expedition=data?.expedition?.active;
  const behavior=cast?.behavior,powerCost=behavior?behavior.power_cost:35;
+ const current=cast?.current;
+ const nearBank=['reed','eddy'].includes(data?.water?.spot);
  const bagValue=data?.fish.reduce((sum,f)=>sum+(data.bag[f.id]||0)*f.value,0)||0;
  const colors=({quiet:['#47777c','#26505d','#1c4f63'],mist:['#94b7b9','#527b76','#35696b'],sunset:['#dc9969','#76516a','#95646c'],ocean:['#373f70','#292d58','#213b66'],abyss:['#273b64','#17284b','#153d55']})[data?.lake]||['#47777c','#26505d','#1c4f63'];
  const play=()=>{if(inFlight.current)return;const latest=fishingPhase(dataRef.current,Date.now()+offset.current);if(latest==='idle')void request('cast');else if(['bite','fight_wait','fight_pull'].includes(latest)&&dataRef.current?.cast)void request('reel',{token:dataRef.current.cast.token});};
@@ -184,10 +192,10 @@ export default function FishingScreen({invoke,onBack}){
   {(guide||data.caught===0&&!guideDismissed)&&<View style={s.panel}><Text style={s.label}>Hướng dẫn</Text><Text style={s.muted}>Thả câu, đợi phao báo cá cắn rồi giật cần. Kéo khi vùng xanh xuất hiện. Bán cá để nâng cấp. Chế độ thư giãn thêm 900 ms mỗi nhịp, không trừ thưởng.</Text></View>}
   <Text style={s.muted}>Chuỗi câu: {data.streak} · Kỷ lục: {data.best_streak} · Perfect: {data.perfect_count}</Text><Text style={s.muted}>{data.weather.name} · {data.weather.description}</Text>
   <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.lakes}>{data.lakes.map(l=><Pressable key={l.id} accessibilityRole="button" accessibilityState={{selected:l.id===data.lake,disabled:busy||phase!=='idle'||data.level<l.unlock||l.id===data.lake}} disabled={busy||phase!=='idle'||data.level<l.unlock||l.id===data.lake} style={[s.lake,l.id===data.lake&&s.active,data.level<l.unlock&&s.disabled]} onPress={()=>request('lake',{lake:l.id})}><Text style={s.label}>{l.name}</Text><Text style={s.muted}>{data.level<l.unlock?'🔒 Cần cấp '+l.unlock:l.description}</Text></Pressable>)}</ScrollView>
-  <View style={[s.scene,{height:width>600?290:220,backgroundColor:colors[0]}]}><View style={s.moon}/><View style={[s.hill,{backgroundColor:colors[1]}]}/><View style={[s.water,{backgroundColor:colors[2]}]}/><WaterMotion running={visible&&motion&&phase!=='idle'}/><View style={s.dock}/>{data.water?.spots.map(spot=><View key={spot.id} pointerEvents="none" style={[waterStyle.marker,{left:spot.id==='reed'?'28%':'68%'},spot.id===data.water.spot&&waterStyle.marked]}/>)}{phase!=='idle'&&<><View style={[s.line,data.water?.spot==='reed'&&waterStyle.reedLine]}/><View style={[s.bobber,data.water?.spot==='reed'&&waterStyle.reedBobber,phase==='wait'&&{backgroundColor:data.skin_color},(phase==='bite'||phase==='fight_pull')&&s.bite,phase==='fight_wait'&&s.hot]}/></>}<Text style={s.sceneLabel}>{lake.name.toUpperCase()}</Text></View>
+  <View style={[s.scene,{height:width>600?290:220,backgroundColor:colors[0]}]}><View style={s.moon}/><View style={[s.hill,{backgroundColor:colors[1]}]}/><View style={[s.water,{backgroundColor:colors[2]}]}/><WaterMotion running={visible&&motion&&phase!=='idle'}/><View style={s.dock}/>{data.water?.spots.map(spot=><View key={spot.id} pointerEvents="none" style={[waterStyle.marker,{left:['reed','eddy'].includes(spot.id)?'28%':'68%'},spot.id===data.water.spot&&waterStyle.marked]}/>)}{phase!=='idle'&&<><View style={[s.line,nearBank&&waterStyle.bankLine]}/><View style={[s.bobber,nearBank&&waterStyle.bankBobber,phase==='wait'&&{backgroundColor:data.skin_color},(phase==='bite'||phase==='fight_pull')&&s.bite,phase==='fight_wait'&&s.hot]}/></>}<Text style={s.sceneLabel}>{lake.name.toUpperCase()}</Text></View>
   <Text style={[s.center,s.stableStatus]}>{phase==='fight_pull'?'Dây chùng · kéo cá ngay!':phase==='fight_wait'?'Cá vùng vẫy · chờ vùng xanh':phase==='bite'?'Cá cắn câu rồi!':phase==='wait'?'Chờ phao phát sáng…':'Thả câu để bắt đầu'}</Text>
   <Button title={busy?'Đang xử lý…':phase==='fight_pull'?'⚡ KÉO CÁ NGAY!':phase==='fight_wait'?'Kéo cần':phase==='bite'?'⚡ GIẬT CẦN!':phase==='wait'?'Đang chờ…':'🎣 Thả câu'} warm={phase==='fight_wait'} disabled={busy||phase==='wait'} onPress={play}/>
-  {fight&&<View style={s.panel}>{cast.boss&&<Text style={s.heading}>⚔️ THỬ THÁCH BOSS</Text>}{behavior&&<View style={waterStyle.behavior}><Text style={s.label}>{behavior.name}</Text><Text style={s.muted}>{behavior.hint}</Text></View>}<Text style={s.label}>Tiến độ kéo {cast.progress}/{cast.target}</Text><View style={s.progress}><View style={[s.fill,{width:cast.progress/cast.target*100+'%'}]}/></View><Text style={s.label}>Độ căng dây {cast.tension}%</Text><View style={s.progress}><View style={[s.fill,{width:cast.tension+'%',backgroundColor:'#f2ab76'}]}/></View><View style={[s.signal,{backgroundColor:phase==='fight_pull'?'#a6efb6':'#f29c74'}]}><Text style={s.buttonText}>{phase==='fight_pull'?'VÙNG XANH · KÉO':'VÙNG CAM · CHỜ'}</Text></View>{typeof cast.can_power==='boolean'&&<>
+  {fight&&<View style={s.panel}>{cast.boss&&<Text style={s.heading}>⚔️ THỬ THÁCH BOSS</Text>}{behavior&&<View style={waterStyle.behavior}><Text style={s.label}>{behavior.name}</Text><Text style={s.muted}>{behavior.hint}</Text>{current&&<Text style={s.muted}>{current.name} · Sức ghì {current.pressure} · Kéo thường {behavior.normal_relief?'giảm '+behavior.normal_relief+' điểm căng':'giữ nguyên độ căng'}</Text>}</View>}<Text style={s.label}>Tiến độ kéo {cast.progress}/{cast.target}</Text><View style={s.progress}><View style={[s.fill,{width:cast.progress/cast.target*100+'%'}]}/></View><Text style={s.label}>Độ căng dây {cast.tension}%</Text><View style={s.progress}><View style={[s.fill,{width:cast.tension+'%',backgroundColor:'#f2ab76'}]}/></View><View style={[s.signal,{backgroundColor:phase==='fight_pull'?'#a6efb6':'#f29c74'}]}><Text style={s.buttonText}>{phase==='fight_pull'?'VÙNG XANH · KÉO':'VÙNG CAM · CHỜ'}</Text></View>{typeof cast.can_power==='boolean'&&<>
     <View style={s.tabs}>
      <Button small title="Kéo mạnh · +2 nhịp" disabled={busy||!fishingMoveAllowed(cast,phase,'power')} onPress={()=>fightMove('power')}/>
      <Button small title="Nhả dây · −35 căng" disabled={busy||!fishingMoveAllowed(cast,phase,'slack')} onPress={()=>fightMove('slack')}/>

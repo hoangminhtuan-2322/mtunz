@@ -124,16 +124,19 @@ function fishingStyles(data){
 }
 function fishingWater(water){
  if(!water)return '';
+ const current=water.current;
+ const forecast=current?'<p class="fish-current"><b>'+esc(current.name)+'</b><span>Tiếp theo '+esc(current.next_name)+' lúc '+esc(new Date(current.ends_at).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Ho_Chi_Minh'}))+'</span></p>':'';
  const spots=water.spots.map(spot=>{
   const selected=spot.id===water.spot;
-  return '<button class="fish-water-spot" data-fish-action="water" data-spot="'+esc(spot.id)+'" data-depth="'+esc(water.depth)+'" data-fish-between-casts data-locked="'+selected+'" aria-pressed="'+selected+'"><b>'+esc(spot.name)+'</b><span>'+esc(spot.cue)+'</span></button>';
+  const pressure=current?'<small>Sức ghì '+spot.pressure+' · '+(spot.pressure?'Khung kéo hẹp hơn':'Nước lặng')+'</small>':'';
+  return '<button class="fish-water-spot" data-fish-action="water" data-spot="'+esc(spot.id)+'" data-depth="'+esc(water.depth)+'" data-fish-between-casts data-locked="'+selected+'" aria-pressed="'+selected+'"><b>'+esc(spot.name)+'</b><span>'+esc(spot.cue)+'</span>'+pressure+'</button>';
  }).join('');
  const depths=water.depths.map(depth=>{
   const selected=depth.id===water.depth&&!!water.spot;
   return '<button class="fish-small" data-fish-action="water" data-spot="'+esc(water.spot)+'" data-depth="'+esc(depth.id)+'" data-fish-between-casts data-locked="'+(selected||!water.spot)+'" aria-pressed="'+selected+'">'+esc(depth.name)+'</button>';
  }).join('');
  const clue=water.spot?water.depths.find(depth=>depth.id===water.depth)?.cue:'Chọn một điểm để dùng dấu hiệu nơi đó và chọn độ sâu.';
- return '<section class="fish-panel fish-water-panel"><h3>Đọc mặt nước</h3><div class="fish-water-spots">'+spots+'</div><div class="fish-guide" aria-label="Độ sâu">'+depths+'</div><p>'+esc(clue||'')+'</p>'+
+ return '<section class="fish-panel fish-water-panel"><h3>Đọc mặt nước</h3>'+forecast+'<div class="fish-water-spots">'+spots+'</div><div class="fish-guide" aria-label="Độ sâu">'+depths+'</div><p>'+esc(clue||'')+'</p>'+
   (water.spot?'<button class="fish-small" data-fish-action="water" data-spot="" data-depth="surface" data-fish-between-casts>Câu tự do</button>':'')+'</section>';
 }
 function fishingExpeditions(data){
@@ -166,7 +169,8 @@ function renderFishing(){
  const lakeRows=d.lakes.map(l=>'<button class="fish-lake" data-fish-action="lake" data-lake="'+esc(l.id)+'" data-locked="'+(d.level<l.unlock||d.lake===l.id)+'" aria-pressed="'+(d.lake===l.id)+'"><b>'+esc(l.name)+'</b><small>'+ (d.level<l.unlock?'🔒 Cần cấp '+l.unlock:esc(l.description))+'</small></button>').join('');
  const bagCount=Object.values(d.bag).reduce((a,b)=>a+b,0),bagValue=d.fish.reduce((sum,f)=>sum+(d.bag[f.id]||0)*f.value,0);
  const behavior=cast?.behavior;
- const behaviorCue=behavior?'<p class="fish-behavior" data-pattern="'+esc(behavior.id)+'"><b>'+esc(behavior.name)+'</b> '+esc(behavior.hint)+'</p>':'';
+ const currentCue=cast?.current&&behavior?'<span class="fish-current-cue">'+esc(cast.current.name)+' · Sức ghì '+cast.current.pressure+' · Kéo thường '+(behavior.normal_relief?'giảm '+behavior.normal_relief+' điểm căng':'giữ nguyên độ căng')+'</span>':'';
+ const behaviorCue=behavior?'<p class="fish-behavior" data-pattern="'+esc(behavior.id)+'"><b>'+esc(behavior.name)+'</b> '+esc(behavior.hint)+currentCue+'</p>':'';
  const powerCost=behavior?behavior.power_cost:35;
  const moveHint=powerCost===null?'Không thể kéo mạnh khi cá lao ngang.':'Kéo mạnh thêm '+powerCost+' điểm căng ở vùng xanh khi còn ít nhất 3 nhịp.';
  const moves=typeof cast?.can_power==='boolean'?'<div class="fish-guide fish-moves"><button class="fish-small" data-fish-move="power" disabled>Kéo mạnh · +2 nhịp</button><button class="fish-small" data-fish-move="slack" disabled>Nhả dây · −35 căng</button></div><small>'+moveHint+' Nhả dây một lần khi căng từ 35%.</small>':'';

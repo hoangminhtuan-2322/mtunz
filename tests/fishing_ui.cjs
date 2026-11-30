@@ -81,3 +81,20 @@ assert.match(root.innerHTML,/fish-water-marker[^>]+data-selected="true"/);
 assert.match(root.innerHTML,/data-pattern="dash"[^>]*><b>Lao ngang/);
 assert.match(root.innerHTML,/Không thể kéo mạnh khi cá lao ngang/);
 console.log('Lake clues, selected depth, map markers and fight behavior: PASS');
+
+fixture.water={
+ spot:'rapid',depth:'surface',
+ current:{id:'high',name:'Dòng dâng',next_name:'Dòng êm',ends_at:1800000000000},
+ spots:[{id:'eddy',name:'Vũng sau đá',cue:'Bọt xoay',pressure:0},{id:'rapid',name:'Luồng nước xiết',cue:'Vệt bọt trắng',pressure:13}],
+ depths:[{id:'surface',name:'Tầng mặt',cue:'Dây chịu trọn sức dòng'}]
+};
+fixture.cast.behavior={id:'dive',name:'Lặn sâu',hint:'Cá đang ghì dây',normal_relief:0,power_cost:58};
+fixture.cast.current={name:'Dòng dâng',pressure:13};
+vm.runInContext('renderFishing()',ctx);
+assert.match(root.innerHTML,/class="fish-current"><b>Dòng dâng/);
+assert.match(root.innerHTML,/Tiếp theo Dòng êm lúc/);
+assert.match(root.innerHTML,/Sức ghì 0 · Nước lặng/);
+assert.match(root.innerHTML,/Sức ghì 13 · Khung kéo hẹp hơn/);
+assert.match(root.innerHTML,/Sức ghì 13 · Kéo thường giữ nguyên độ căng/);
+assert.match(root.innerHTML,/Kéo mạnh thêm 58 điểm căng/);
+console.log('Stream forecast and pressure cues: PASS');

@@ -41,3 +41,11 @@
 .fish-behavior b{display:block;margin-bottom:2px}
 .fish-scene[data-water-spot=reed] .fish-line{width:9%}
 .fish-scene[data-water-spot=reed] .fish-bobber{left:32%}
+
+.fish-water-marker[data-spot=eddy]{left:28%}
+.fish-water-marker[data-spot=rapid]{left:68%}
+.fish-scene[data-water-spot=eddy] .fish-line{width:9%}
+.fish-scene[data-water-spot=eddy] .fish-bobber{left:32%}
+.fish-current{display:flex;gap:6px 12px;align-items:baseline;flex-wrap:wrap;margin:0 0 10px}
+.fish-current span,.fish-water-spot small,.fish-current-cue{color:#bcdfd3;font-size:.8rem}
+.fish-current-cue{display:block;margin-top:4px}

@@ -305,3 +305,8 @@ assert(fishingNative.includes('disabled={busy||phase!==\'idle\'} request={reques
 assert(fishingNative.includes('{behavior.hint}'));
 assert(!fishingMoveAllowed({...fightFixture.cast,can_power:false},'fight_pull','power'));
 console.log('Native lake selection and pattern-driven reel availability: PASS');
+
+assert(fishingNative.includes('current.next_name')&&fishingNative.includes('current.ends_at'));
+assert(fishingNative.includes('Sức ghì {spot.pressure}'));
+assert(fishingNative.includes('Sức ghì {current.pressure}')&&fishingNative.includes('behavior.normal_relief'));
+console.log('Native stream forecast and locked-current battle cues: PASS');

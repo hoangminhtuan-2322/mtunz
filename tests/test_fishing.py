@@ -343,7 +343,7 @@ def test_quiet_lake_reel_rules_and_saved_water_choice(monkeypatch):
     selected_fish=['perch']
     monkeypatch.setattr(game,'clock_ms',lambda:now[0])
 
-    def weighted_fish(level,lake,bait,weather,style,spot,depth):
+    def weighted_fish(level,lake,bait,weather,style,spot,depth,current):
         assert (lake,spot,depth)==('quiet','edge','bottom')
         return next(f for f in game.FISH if f[0]==selected_fish[0])
 
@@ -404,3 +404,93 @@ def test_quiet_lake_reel_rules_and_saved_water_choice(monkeypatch):
     post('water',{'spot':'','depth':'bottom'})
     water=player.get('/api/fishing').json()['water']
     assert ('','surface')==(water['spot'],water['depth'])
+
+
+def test_mist_stream_changes_weights_and_pressure_by_current():
+    from fishing_water import CURRENT_PERIOD_MS, current_phase, current_pressure
+
+    def pool(spot, depth, current):
+        return {
+            fish[0]:weight
+            for fish,weight in game.weighted_pool(4,'mist',spot=spot,depth=depth,current=current)
+        }
+
+    assert current_phase(CURRENT_PERIOD_MS*3-1)==('high','low',CURRENT_PERIOD_MS*3)
+    assert current_phase(CURRENT_PERIOD_MS*3)==('low','steady',CURRENT_PERIOD_MS*4)
+    calm=pool('rapid','surface','low')
+    fast=pool('rapid','surface','high')
+    assert fast['trout']==calm['trout']*3//2
+    assert fast['carp']==calm['carp']
+    assert pool('eddy','surface','low')==pool('eddy','surface','high')
+    assert current_pressure('eddy','surface','high')==0
+    assert current_pressure('rapid','surface','high')==13
+    assert current_pressure('rapid','bottom','high')==9
+    assert current_pressure('rapid','bottom','low')==0
+
+
+def test_mist_stream_freezes_current_for_a_cast_and_remembers_spots(monkeypatch):
+    from fishing_water import CURRENT_PERIOD_MS
+
+    player=register_user(logged_admin(),'stream_explorer')
+    # One millisecond before a high-to-low current transition.
+    now=[CURRENT_PERIOD_MS*1500-1]
+    monkeypatch.setattr(game,'clock_ms',lambda:now[0])
+    draw_args=[]
+
+    def draw(*args):
+        draw_args.append(args)
+        return next(f for f in game.FISH if f[0]=='carp')
+
+    monkeypatch.setattr(game,'weighted_fish',draw)
+
+    def post(action,body=None):
+        response=player.post('/api/fishing/'+action,json=body or {})
+        assert response.status_code==200,response.text
+        return response.json()
+
+    def reel(cast,move='normal',wait=True):
+        if wait:
+            now[0]=cast['bite_at']
+        return post('reel',{'token':cast['token'],'move':move})
+
+    assert player.post('/api/fishing/lake',json={'lake':'mist'}).status_code==409
+    post('water',{'spot':'edge','depth':'bottom'})
+    with db() as conn:
+        conn.execute('UPDATE fishing_players SET level=4')
+    stream=post('lake',{'lake':'mist'})['water']
+    assert not stream['spot'] and stream['current']['id']=='high'
+    assert player.post('/api/fishing/water',json={'spot':'edge','depth':'surface'}).status_code==409
+    selection=post('water',{'spot':'rapid','depth':'surface'})['water']
+    assert [s['pressure'] for s in selection['spots']]==[0,13]
+
+    cast=post('cast')['cast']
+    assert draw_args[-1][-3:]==('rapid','surface','high')
+    assert cast['current']=={'name':'Dòng dâng','pressure':13}
+    assert cast['expires_at']-cast['bite_at']==1685
+    assert player.post('/api/fishing/water',json={'spot':'eddy','depth':'surface'}).status_code==409
+    fight=reel(cast)
+    assert fight['water']['current']['id']=='low'
+    cast=fight['cast']
+    assert cast['current']['pressure']==13
+    assert cast['behavior']['normal_relief']==0 and cast['behavior']['power_cost']==58
+    assert cast['expires_at']-cast['bite_at']==2085
+    cast=reel(cast,'power')['cast']
+    assert (cast['progress'],cast['tension'],cast['can_slacken'])==(2,78,True)
+    cast=reel(cast,'slack',wait=False)['cast']
+    assert cast['tension']==43
+    caught=reel(cast)
+    assert caught['result']['caught']
+    assert caught['journal'][0]['water_label']=='Luồng nước xiết · Tầng mặt · Dòng dâng'
+
+    quiet=post('lake',{'lake':'quiet'})['water']
+    assert (quiet['spot'],quiet['depth'])==('edge','bottom')
+    stream=post('lake',{'lake':'mist'})['water']
+    assert (stream['spot'],stream['depth'])==('rapid','surface')
+    moved=post('water',{'spot':'eddy','depth':'bottom'})
+    assert moved['water']['spot']=='eddy'
+    cast=post('cast')['cast']
+    assert cast['current']=={'name':'Dòng êm','pressure':0}
+    assert cast['expires_at']-cast['bite_at']==2010
+    post('cancel')
+    post('water',{'spot':'','depth':'surface'})
+    assert post('cast')['cast']['current'] is None
