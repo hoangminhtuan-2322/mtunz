@@ -299,3 +299,9 @@ console.log('Native GET/HEAD requests omit request bodies across the app: PASS')
 assert(fishingNative.includes("const latest=fishingPhase(dataRef.current")&&fishingNative.includes("fresh=await invoke('/api/fishing')"));
 assert(fishingNative.indexOf("  <Button title={busy?'Đang xử lý…':phase")<fishingNative.indexOf("  {fight&&<View"));
 assert(fishingNative.includes('collectionFilter')&&fishingNative.includes('guideDismissed'));
+
+assert(fishingNative.includes("request('water',{spot,depth})"));
+assert(fishingNative.includes('disabled={busy||phase!==\'idle\'} request={request}/>'));
+assert(fishingNative.includes('{behavior.hint}'));
+assert(!fishingMoveAllowed({...fightFixture.cast,can_power:false},'fight_pull','power'));
+console.log('Native lake selection and pattern-driven reel availability: PASS');

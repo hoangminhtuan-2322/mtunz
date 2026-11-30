@@ -313,3 +313,94 @@ def test_fishing_expedition_progress_and_claim(monkeypatch):
     assert player.post('/api/fishing/expedition/claim',json=claim).status_code==409
     now[0]+=7*86400000
     assert player.get('/api/fishing').json()['expedition']['offers']
+
+
+def test_quiet_lake_water_positions_shift_the_actual_pool():
+    from fishing_water import fish_pattern
+
+    def pool(lake='quiet',spot='',depth='surface',weather='clear',level=4):
+        return {fish[0]:weight for fish,weight in game.weighted_pool(level,lake,weather=weather,spot=spot,depth=depth)}
+
+    default=pool()
+    reeds=pool(spot='reed')
+    deep_reeds=pool(spot='reed',depth='bottom')
+    edge=pool(spot='edge')
+    assert reeds['minnow']==3*default['minnow']
+    assert deep_reeds['catfish']==3*default['catfish']
+    assert edge['perch']==3*default['perch']
+    assert deep_reeds['catfish']>reeds['catfish']
+    assert pool(spot='reed',depth='bottom',weather='rain')['catfish']>deep_reeds['catfish']
+    assert pool(lake='mist',spot='reed',depth='bottom')==pool(lake='mist')
+    assert set(reeds)==set(default)
+    assert [fish_pattern(fish,0)['id'] for fish in ('carp','perch','minnow')]==['dive','dash','turn']
+
+
+def test_quiet_lake_reel_rules_and_saved_water_choice(monkeypatch):
+    admin=logged_admin()
+    player=register_user(admin,'quiet_explorer')
+    other=register_user(admin,'quiet_guest')
+    now=[1800000000000]
+    selected_fish=['perch']
+    monkeypatch.setattr(game,'clock_ms',lambda:now[0])
+
+    def weighted_fish(level,lake,bait,weather,style,spot,depth):
+        assert (lake,spot,depth)==('quiet','edge','bottom')
+        return next(f for f in game.FISH if f[0]==selected_fish[0])
+
+    monkeypatch.setattr(game,'weighted_fish',weighted_fish)
+
+    def post(action,body=None):
+        response=player.post('/api/fishing/'+action,json=body or {})
+        assert response.status_code==200,response.text
+        return response.json()
+
+    profile={'spot':'edge','depth':'bottom'}
+    initial=player.get('/api/fishing').json()
+    assert not initial['water']['spot']
+    choice=post('water',profile)
+    assert choice['water']['spot']=='edge' and choice['water']['depth']=='bottom'
+    assert player.get('/api/fishing').json()['water']==choice['water']
+    assert next(f for f in choice['fish'] if f['id']=='carp')['chance']>next(f for f in initial['fish'] if f['id']=='carp')['chance']
+    assert not other.get('/api/fishing').json()['water']['spot']
+
+    def reel(cast,move='normal',wait=True):
+        if wait:
+            now[0]=cast['bite_at']
+        return post('reel',{'token':cast['token'],'move':move})
+
+    cast=post('cast')['cast']
+    assert cast['behavior'] is None
+    assert player.post('/api/fishing/water',json={'spot':'reed','depth':'surface'}).status_code==409
+    fight=reel(cast)['cast']
+    assert fight['target']==3 and fight['behavior']['id']=='dash'
+    assert fight['expires_at']-fight['bite_at']==2150
+    now[0]=fight['bite_at']
+    assert not fight['can_power']
+    assert player.post('/api/fishing/reel',json={'token':fight['token'],'move':'power'}).status_code==409
+    fight=reel(fight)['cast']
+    assert (fight['progress'],fight['tension'],fight['behavior']['id'])==(1,0,'turn')
+    fight=reel(fight)['cast']
+    assert fight['behavior']['id']=='dive'
+    caught=reel(fight)
+    assert caught['result']['fish_id']=='perch'
+    assert caught['journal'][0]['spot']=='edge' and caught['journal'][0]['depth']=='bottom'
+
+    selected_fish[0]='carp'
+    fight=reel(post('cast')['cast'])['cast']
+    assert fight['behavior']['id']=='dive' and fight['can_power']
+    fight=reel(fight,'power')['cast']
+    assert (fight['tension'],fight['progress'],fight['behavior']['id'])==(65,2,'turn')
+    assert fight['can_slacken']
+    fight=reel(fight,'slack',wait=False)['cast']
+    assert (fight['tension'],fight['progress'],fight['behavior']['id'])==(30,2,'turn')
+    assert reel(fight)['result']['caught']
+
+    selected_fish[0]='minnow'
+    fight=reel(post('cast')['cast'])['cast']
+    assert fight['behavior']['id']=='turn'
+    fight=reel(fight,'power')['cast']
+    assert fight['tension']==40
+    post('cancel')
+    post('water',{'spot':'','depth':'bottom'})
+    water=player.get('/api/fishing').json()['water']
+    assert ('','surface')==(water['spot'],water['depth'])

@@ -25,3 +25,19 @@
 .fish-expedition button{justify-self:start}
 .fish-moves{margin-block:8px}
 .fish-expedition-hud{margin:8px 0;color:#c6e9de;font-size:.875rem}
+
+.fish-water-panel{margin-block:12px}
+.fish-water-panel h3{margin:0 0 8px}
+.fish-water-spots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px;margin-bottom:8px}
+.fish-water-spot{display:grid;gap:4px;text-align:left;padding:10px;color:#e8f8ed;background:#203e43;border:1px solid #598176;border-radius:10px;font:inherit;cursor:pointer;min-height:44px}
+.fish-water-spot span{color:#c5ded6;font-size:.84rem}
+.fish-water-spot[aria-pressed=true]{border-color:#a5edbf;background:#28534d}
+.fish-water-spot:disabled:not([aria-pressed=true]){opacity:.7;cursor:default}
+.fish-water-marker{position:absolute;top:73%;width:24px;height:8px;border:1px dashed #ecf3ce95;border-radius:50%;pointer-events:none}
+.fish-water-marker[data-spot=reed]{left:28%}
+.fish-water-marker[data-spot=edge]{left:68%}
+.fish-water-marker[data-selected=true]{border:2px solid #d6ffe0;box-shadow:0 0 0 3px #d6ffe02e}
+.fish-behavior{padding:8px 10px;border-inline-start:3px solid #91d8b4;background:#1a3943;border-radius:5px;font-size:.875rem}
+.fish-behavior b{display:block;margin-bottom:2px}
+.fish-scene[data-water-spot=reed] .fish-line{width:9%}
+.fish-scene[data-water-spot=reed] .fish-bobber{left:32%}

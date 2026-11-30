@@ -68,3 +68,16 @@ fixture.expedition.active={...offer,progress:4,token:'expedition-token'};
 vm.runInContext('renderFishing()',ctx);
 assert.match(root.innerHTML,/data-fish-action="expedition\/claim" data-token="expedition-token"/);
 console.log('Fishing styles, tactical reel controls and expedition rewards: PASS');
+
+fixture.water={spot:'reed',depth:'bottom',spots:[
+ {id:'reed',name:'Bờ lau',cue:'Bọt khí nổi sát bờ'},
+ {id:'edge',name:'Rìa dòng chảy',cue:'Gợn nước chạy chéo'}
+],depths:[{id:'surface',name:'Tầng mặt',cue:'Ánh vảy'}, {id:'bottom',name:'Tầng đáy',cue:'Cá lục bùn'}]};
+fixture.cast.behavior={id:'dash',name:'Lao ngang',hint:'Kéo thường khi vào vùng xanh',power_cost:null};
+vm.runInContext('renderFishing()',ctx);
+assert.match(root.innerHTML,/data-spot="reed" data-depth="bottom"[^>]+aria-pressed="true"/);
+assert.match(root.innerHTML,/data-spot="edge" data-depth="bottom"[^>]+aria-pressed="false"/);
+assert.match(root.innerHTML,/fish-water-marker[^>]+data-selected="true"/);
+assert.match(root.innerHTML,/data-pattern="dash"[^>]*><b>Lao ngang/);
+assert.match(root.innerHTML,/Không thể kéo mạnh khi cá lao ngang/);
+console.log('Lake clues, selected depth, map markers and fight behavior: PASS');

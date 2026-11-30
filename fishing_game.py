@@ -7,6 +7,7 @@ from datetime import date, datetime, timezone, timedelta
 from typing import Literal
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, Field
+from fishing_water import fish_pattern, water_label, water_state, weight_at
 
 FISH = [
     ('minnow','Cá lòng tong','common',8,1,38,'🐟'),
@@ -192,7 +193,7 @@ def weather_for(now,lake):
     index=next(i for i,l in enumerate(LAKES) if l['id']==lake)
     return WEATHERS[(now//7200000+index)%len(WEATHERS)]
 @lru_cache(maxsize=1200)
-def weighted_pool(level,lake='quiet',bait='classic',weather='clear',style='classic'):
+def weighted_pool(level,lake='quiet',bait='classic',weather='clear',style='classic',spot='',depth='surface'):
     pool=[]
     for f in FISH:
         if f[4]>level or f[0] not in HABITATS[lake]:continue
@@ -209,10 +210,12 @@ def weighted_pool(level,lake='quiet',bait='classic',weather='clear',style='class
         if weather=='rain' and rarity in ('uncommon','rare'):weight=weight*5//4
         if weather=='moon' and rarity=='epic':weight=weight*3//2
         if style=='trophy' and rarity in ('rare','epic','legendary'):weight*=2
+        if lake=='quiet':
+            weight=weight_at(f[0],weight,spot,depth,weather)
         pool.append((f,max(1,weight)))
     return tuple(pool)
-def weighted_fish(level,lake='quiet',bait='classic',weather='clear',style='classic'):
-    pool=weighted_pool(level,lake,bait,weather,style)
+def weighted_fish(level,lake='quiet',bait='classic',weather='clear',style='classic',spot='',depth='surface'):
+    pool=weighted_pool(level,lake,bait,weather,style,spot,depth)
     draw=secrets.randbelow(sum(w for _,w in pool))
     for f,w in pool:
         if draw<w:return f
@@ -234,12 +237,25 @@ ACHIEVEMENTS=(
     ('veteran','Ngư thủ kỳ cựu',100,300,'caught'),
     ('atlas','Bách khoa thủy sinh',40,1000,'species'),
 )
+def reads_water(row):
+    return row['lake']=='quiet' and bool(row['water_spot']) and not row['boss_active']
+
+
+def cast_behavior(row):
+    if reads_water(row):
+        return fish_pattern(row['hooked_fish'],row['fight_progress'])
+    return None
+
+
 def cast_target(row):
-    return fight_target(row['lake'],row['hooked_fish'])+(2 if row['boss_active'] else int(row['style']=='trophy'))
+    target=fight_target(row['lake'],row['hooked_fish'])
+    if reads_water(row):
+        target=max(3,target)
+    return target+(2 if row['boss_active'] else int(row['style']=='trophy'))
 
 
-def can_power_reel(row,target):
-    return target-row['fight_progress']>2 and row['tension']+HEAVY_TENSION<100
+def can_power_reel(row,target,cost):
+    return cost is not None and target-row['fight_progress']>2 and row['tension']+cost<100
 
 
 def expedition_offers(level,period):
@@ -299,21 +315,31 @@ def data_for(row,now):
     if active_cast(row,now):
         fighting=row['cast_stage']=='fight'
         target=cast_target(row)
+        behavior=cast_behavior(row) if fighting else None
         cast={'token':row['cast_token'],'bite_at':row['bite_ms'],'expires_at':row['bite_ms']+row['window_ms'],
               'stage':row['cast_stage'],'progress':row['fight_progress'],'tension':row['tension'],
               'target':target,'boss':row['boss_active'] or None,
               'can_slacken':fighting and not row['slack_used'] and row['tension']>=SLACK_REDUCTION,
-              'can_power':fighting and can_power_reel(row,target),
+              'can_power':fighting and can_power_reel(row,target,behavior['power_cost'] if behavior else HEAVY_TENSION),
+              'behavior':behavior,
               'rarity_hint':next((f[2] for f in FISH if f[0]==row['hooked_fish']),None) if fighting else None}
     weather=weather_for(now,row['lake'])
-    pool=dict((f[0],w) for f,w in weighted_pool(row['level'],row['lake'],row['bait'],weather['id'],row['style']))
+    spot=row['water_spot'] if row['lake']=='quiet' else ''
+    depth=row['water_depth'] if spot else 'surface'
+    pool={f[0]:w for f,w in weighted_pool(row['level'],row['lake'],row['bait'],weather['id'],row['style'],spot,depth)}
     total=sum(pool.values())
     today=day_key(now)
+    journal=json.loads(row['journal'])
+    for entry in journal:
+        label=water_label(entry.get('spot'),entry.get('depth'))
+        if label:
+            entry['water_label']=label
     return {'coins':row['coins'],'level':row['level'],'caught':row['caught'],
             'bag':bag,'collection':collection,'cast':cast,'server_now':now,
             'lake':row['lake'],'lakes':LAKES,'streak':row['streak'],'best_streak':row['best_streak'],
             'weather':weather,'bait':row['bait'],'baits':BAITS,'owned_baits':json.loads(row['owned_baits']),
             'style':row['style'],'styles':[{'id':key,**value} for key,value in STYLES.items()],
+            'water':water_state(spot,depth,weather['id']) if row['lake']=='quiet' else None,
             'expedition':expedition_state(row,now),
             'records':json.loads(row['records']),'perfect_count':row['perfect_count'],
             'gear':row['gear'],'gear_catalog':GEAR,'owned_gear':json.loads(row['owned_gear']),
@@ -321,7 +347,7 @@ def data_for(row,now):
             'skin_color':next(s['color'] for s in SKINS if s['id']==row['skin']),
             'shop_receipts':json.loads(row['shop_receipts']),'market':market_data(row,bag),
             'relaxed':bool(row['relaxed']),'weekly':weekly_data(row,now),
-            'journal':json.loads(row['journal']),
+            'journal':journal,
             'aquarium':{'fish':json.loads(row['tank_fish']),'theme':row['tank_theme'],
                         'capacity':tank_capacity(row['level']),'themes':TANK_THEMES},
             'achievements':achievement_data(row,collection),
@@ -338,6 +364,9 @@ class Reel(BaseModel):
     move:Literal['normal','power','slack']='normal'
 class Style(BaseModel):
     style:Literal['classic','swift','trophy']
+class WaterChoice(BaseModel):
+    spot:Literal['','reed','edge']
+    depth:Literal['surface','bottom']
 class ExpeditionStart(BaseModel):
     expedition:Literal['survey','precision','rare']
     lake:str=Field(min_length=1,max_length=16)
@@ -412,6 +441,7 @@ def install(core):
             'skin':"TEXT NOT NULL DEFAULT 'original'",'owned_skins':"TEXT NOT NULL DEFAULT '[\"original\"]'",
             'shop_receipts':"TEXT NOT NULL DEFAULT '[]'",'market_done':"TEXT NOT NULL DEFAULT '[]'",
             'style':"TEXT NOT NULL DEFAULT 'classic'",'slack_used':'INTEGER NOT NULL DEFAULT 0',
+            'water_spot':"TEXT NOT NULL DEFAULT ''",'water_depth':"TEXT NOT NULL DEFAULT 'surface'",
             'expedition':"TEXT NOT NULL DEFAULT '{}'",'expedition_claimed_week':"TEXT NOT NULL DEFAULT ''",
         }.items():
             if name not in columns:
@@ -564,10 +594,25 @@ def install(core):
         style=STYLES['classic' if row['boss_active'] else row['style']]
         delay=550+secrets.randbelow(650)+style['delay_ms']
         window=1650+(row['level']-1)*120+timing_bonus(row)+style['window_ms']-({'quiet':0,'mist':100,'sunset':150,'ocean':200,'abyss':250}[row['lake']])
+        if reads_water(row):
+            delay+=250
+            window+=500
         c.execute("""UPDATE fishing_players SET cast_token=?,bite_ms=?,window_ms=?,cast_stage='fight',
                      fight_progress=?,tension=? WHERE user_id=?""",
                   (secrets.token_urlsafe(18),now+delay,window,progress,tension,uid))
         return state(c,uid,now)
+    @app.post('/api/fishing/water')
+    def fishing_water(request:Request,body:WaterChoice):
+        uid=user(request,'water')
+        with db() as c:
+            row=lock(c,uid);now=clock_ms()
+            if row['lake']!='quiet':
+                raise HTTPException(409,'Đọc mặt nước hiện có ở Hồ Tĩnh Lặng.')
+            if active_cast(row,now):
+                raise HTTPException(409,'Kết thúc lượt câu trước khi đổi điểm hoặc độ sâu.')
+            c.execute('UPDATE fishing_players SET water_spot=?,water_depth=? WHERE user_id=?',
+                      (body.spot,body.depth if body.spot else 'surface',uid))
+            return state(c,uid,now)
     @app.post('/api/fishing/style')
     def fishing_style(request:Request,body:Style):
         uid=user(request,'style')
@@ -659,7 +704,9 @@ def install(core):
             style=STYLES[row['style']]
             bite=now+1200+secrets.randbelow(1700)+style['delay_ms']
             window=1650+(row['level']-1)*120+timing_bonus(row)+style['window_ms']
-            hooked=weighted_fish(row['level'],row['lake'],row['bait'],weather_for(now,row['lake'])['id'],row['style'])
+            spot=row['water_spot'] if row['lake']=='quiet' else ''
+            depth=row['water_depth'] if spot else 'surface'
+            hooked=weighted_fish(row['level'],row['lake'],row['bait'],weather_for(now,row['lake'])['id'],row['style'],spot,depth)
             c.execute("""UPDATE fishing_players SET cast_token=?,bite_ms=?,window_ms=?,cast_stage='hook',
                          fight_progress=0,tension=0,hooked_fish=?,boss_active='',fight_mistakes=0,slack_used=0,streak=CASE WHEN cast_token IS NOT NULL THEN 0 ELSE streak END WHERE user_id=?""",
                       (secrets.token_urlsafe(18),bite,window,hooked[0],uid))
@@ -684,15 +731,18 @@ def install(core):
                 return schedule_pull(c,uid,now,row,row['fight_progress'],row['tension']-SLACK_REDUCTION)
             power=body.move=='power'
             target=cast_target(row)
-            if power and (now<row['bite_ms'] or not can_power_reel(row,target)):
-                raise HTTPException(409,'Kéo mạnh chỉ dùng được ở vùng xanh, khi dây dưới 65% và còn từ 3 nhịp.')
+            behavior=cast_behavior(row)
+            power_cost=behavior['power_cost'] if behavior else HEAVY_TENSION
+            if power and (now<row['bite_ms'] or not can_power_reel(row,target,power_cost)):
+                raise HTTPException(409,'Chờ vùng xanh và đến lúc cá để lộ sơ hở, dây đủ chùng và còn ít nhất 3 nhịp.')
             if now<row['bite_ms']:
                 tension=row['tension']+max(8,40-(row['level']-1)*2-equipped_gear(row)['tension_reduction'])
                 if tension>=100:return miss(c,uid,now,'broken')
                 c.execute('UPDATE fishing_players SET fight_mistakes=fight_mistakes+1 WHERE user_id=?',(uid,))
                 return schedule_pull(c,uid,now,row,row['fight_progress'],tension)
             progress=row['fight_progress']+(2 if power else 1)
-            tension=row['tension']+HEAVY_TENSION if power else max(0,row['tension']-15)
+            normal_relief=behavior['normal_relief'] if behavior else 15
+            tension=row['tension']+power_cost if power else max(0,row['tension']-normal_relief)
             if progress<target:
                 return schedule_pull(c,uid,now,row,progress,tension)
             f=next((f for f in FISH if f[0]==row['hooked_fish']),None)
@@ -711,7 +761,10 @@ def install(core):
             weekly_perfect=(row['weekly_perfect'] if same_week else 0)+int(perfect)
             weekly_claimed=row['weekly_claimed'] if same_week else '[]'
             journal=json.loads(row['journal'])
-            journal.insert(0,{'fish_id':f[0],'grams':grams,'at':now,'lake':row['lake'],'perfect':perfect})
+            entry={'fish_id':f[0],'grams':grams,'at':now,'lake':row['lake'],'perfect':perfect}
+            if behavior:
+                entry.update(spot=row['water_spot'],depth=row['water_depth'])
+            journal.insert(0,entry)
             journal=journal[:16]
             wins=json.loads(row['boss_wins']);boss_id=row['boss_active'];bonus=0
             if boss_id and boss_id not in wins:
