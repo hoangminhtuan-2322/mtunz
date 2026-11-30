@@ -46,3 +46,25 @@ assert(root.innerHTML.includes('Đơn hàng làng chài')&&root.innerHTML.includ
 vm.runInContext("fishingView.shopTab='receipts'; renderFishing()",ctx);
 assert(root.innerHTML.includes('Chưa có giao dịch.'));
 console.log('Shop categories, cosmetic purchase, market and receipts: PASS');
+
+vm.runInContext("fishingView.section='collection'; fishingView.collectionFilter='missing'; renderFishing()",ctx);
+assert(root.innerHTML.includes('Không có loài phù hợp bộ lọc.'));
+vm.runInContext("fishingView.collectionFilter='seen'; renderFishing()",ctx);
+assert(root.innerHTML.includes('Cá lòng tong'));
+assert(root.innerHTML.indexOf('data-fish-play')<root.innerHTML.indexOf('class="fish-fight"'));
+assert(source.includes("fresh=await api('/api/fishing')"));
+
+fixture.styles=[{id:'classic',name:'Cân bằng',unlock:1,description:'Tiêu chuẩn'},{id:'trophy',name:'Săn cá quý',unlock:4}];
+fixture.style='classic';
+const offer={id:'survey',lake:'quiet',name:'Khảo sát hệ cá',target:4,reward:95,description:'Câu 4 loài khác nhau'};
+fixture.expedition={offers:[offer],period:'2026-11-23',active:null};
+fixture.cast={stage:'fight',target:4,progress:2,tension:55,can_power:false,can_slacken:true};
+vm.runInContext("fishingView.section='expedition'; renderFishing()",ctx);
+assert.match(root.innerHTML,/data-style="trophy"[^>]+data-locked="true"/);
+assert.match(root.innerHTML,/data-fish-action="expedition\/start"[^>]+data-lake="quiet"/);
+assert.match(root.innerHTML,/data-fish-move="power"/);
+assert.match(root.innerHTML,/data-fish-move="slack"/);
+fixture.expedition.active={...offer,progress:4,token:'expedition-token'};
+vm.runInContext('renderFishing()',ctx);
+assert.match(root.innerHTML,/data-fish-action="expedition\/claim" data-token="expedition-token"/);
+console.log('Fishing styles, tactical reel controls and expedition rewards: PASS');
