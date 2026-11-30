@@ -1,5 +1,6 @@
 """Public Android release catalog: only stable, uploaded APKs from the mtunz repository."""
 import json
+import logging
 import re
 import threading
 from pathlib import Path
@@ -10,9 +11,11 @@ REPO = 'hoangminhtuan-2322/mtunz'
 API = f'https://api.github.com/repos/{REPO}/releases?per_page=100'
 BASE = f'https://github.com/{REPO}/releases/download/'
 TAG = re.compile(r'android-v(\d+\.\d+\.\d+)-code([1-9]\d{0,9})\Z')
+LOG = logging.getLogger(__name__)
 _lock = threading.Lock()
 _cached = None
 _expires = 0.0
+_refreshing = False
 
 def select_release(rows):
     candidates = []
@@ -52,26 +55,48 @@ def verified_release_floor():
     except (OSError, ValueError):
         return {'available': False, 'version_code': 0, 'platform': 'android', 'package': 'com.mtunz.web'}
 
+def _refresh_catalog(known):
+    global _cached, _expires, _refreshing
+    result = {**known, 'stale': True}
+    ttl = 30
+    try:
+        request = Request(API, headers={'Accept': 'application/vnd.github+json',
+            'User-Agent': 'mtunz-release-catalog', 'X-GitHub-Api-Version': '2022-11-28'})
+        with urlopen(request, timeout=5) as response:
+            rows = json.loads(response.read(2 * 1024 * 1024))
+        if not isinstance(rows, list):
+            raise ValueError('Invalid release catalog')
+        live = select_release(rows)
+        result.pop('unavailable_reason', None)
+        if live['available'] and live['version_code'] >= known.get('version_code', 0):
+            if live['version_code'] == known.get('version_code') and not live['sha256']:
+                live['sha256'] = known.get('sha256')
+            result = live
+        ttl = 120
+    except (OSError, ValueError, TypeError, AttributeError) as error:
+        result['unavailable_reason'] = 'catalog_unreachable'
+        LOG.info('Android catalog refresh failed: %s', getattr(error, 'code', type(error).__name__))
+    finally:
+        with _lock:
+            _cached = result
+            _expires = time.monotonic() + ttl
+            _refreshing = False
+
+
 def latest_android_release():
-    global _cached, _expires
+    global _cached, _expires, _refreshing
     with _lock:
-        if _cached is not None and time.monotonic() < _expires:
-            return dict(_cached)
-        try:
-            request = Request(API, headers={'Accept': 'application/vnd.github+json',
-                'User-Agent': 'mtunz-release-catalog', 'X-GitHub-Api-Version': '2022-11-28'})
-            with urlopen(request, timeout=5) as response:
-                rows = json.loads(response.read(2 * 1024 * 1024))
-            if not isinstance(rows, list):
-                raise ValueError('Invalid release catalog')
-            live = select_release(rows)
-            floor = verified_release_floor()
-            _cached = live if live.get('version_code', 0) >= floor.get('version_code', 0) else {**floor, 'stale': True}
-            _expires = time.monotonic() + 120
-            return dict(_cached)
-        except (OSError, ValueError, TypeError, AttributeError):
+        if _cached is None:
+            _cached = {**verified_release_floor(), 'stale': True}
+        result = dict(_cached)
+        if _refreshing or time.monotonic() < _expires:
+            return result
+        _refreshing = True
+    # Serve the signed, verified metadata even while the upstream catalog is slow.
+    try:
+        threading.Thread(target=_refresh_catalog, args=(result,), daemon=True).start()
+    except RuntimeError:
+        with _lock:
             _expires = time.monotonic() + 30
-            if _cached is not None:
-                _cached = {**_cached, 'stale': True}
-                return dict(_cached)
-            return {**verified_release_floor(), 'stale': True, 'unavailable_reason': 'catalog_unreachable'}
+            _refreshing = False
+    return result

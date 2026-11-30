@@ -26,6 +26,7 @@ assert(ctx.appRail().includes('class="rail-extra is-open"'),'Secondary active pa
 assert(js.includes('class="card rail-settings-shortcuts"'),'Settings provides fallback shortcuts');
 assert(js.includes('class="btn ghost sm mobile-android-download" type="button" data-act="android-download"'),'Mobile settings must expose the Android download action');
 assert(js.includes('data-tab="restricted"')&&js.includes('data-tab="support"'),'Secondary features preserved');
+assert.match(js.slice(b,b+850),/data-tab="fishing"[^>]*>[^<]*Câu cá/);
 assert(css.includes('@media(max-width:800px)')&&css.includes('position:fixed'),'Bottom mobile tab bar');
 assert(css.includes('aria-label')===false); // ARIA is owned by HTML not CSS
 
