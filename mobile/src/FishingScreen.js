@@ -1,7 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {View,Text,Pressable,ScrollView,StyleSheet,AppState,useWindowDimensions,Vibration,Animated,AccessibilityInfo,NativeModules} from 'react-native';
 const rarity={common:'Thường',uncommon:'Ít gặp',rare:'Hiếm',epic:'Sử thi',legendary:'Huyền thoại'};
-import {fishingPhase} from './fishingRules';
+import {fishingMoveAllowed,fishingPhase} from './fishingRules';
 function Button({title,onPress,disabled=false,small=false,warm=false}){return <Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={[s.button,small&&s.small,warm&&s.warm,disabled&&s.disabled]}><Text style={s.buttonText}>{title}</Text></Pressable>;}
 const tankColors={river:['#2b7380','#173e4c'],coral:['#597cbb','#244e77'],sunset:['#c18a79','#815368'],stellar:['#555f99','#25264f']};
 const fishColors={common:'#80b8cc',uncommon:'#80d6b0',rare:'#83b7ff',epic:'#c9a1ef',legendary:'#f7cf72'};
@@ -135,8 +135,7 @@ export default function FishingScreen({invoke,onBack}){
  const play=()=>{if(inFlight.current)return;const latest=fishingPhase(dataRef.current,Date.now()+offset.current);if(latest==='idle')void request('cast');else if(['bite','fight_wait','fight_pull'].includes(latest)&&dataRef.current?.cast)void request('reel',{token:dataRef.current.cast.token});};
  const fightMove=move=>{
   const current=dataRef.current?.cast,latest=fishingPhase(dataRef.current,Date.now()+offset.current);
-  if(current?.stage!=='fight'||!latest.startsWith('fight_'))return;
-  if(move==='power'&&(latest!=='fight_pull'||!current.can_power)||move==='slack'&&!current.can_slacken)return;
+  if(!fishingMoveAllowed(current,latest,move))return;
   void request('reel',{token:current.token,move});
  };
  return <ScrollView style={s.root} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
@@ -154,8 +153,8 @@ export default function FishingScreen({invoke,onBack}){
   <Button title={busy?'Đang xử lý…':phase==='fight_pull'?'⚡ KÉO CÁ NGAY!':phase==='fight_wait'?'Kéo cần':phase==='bite'?'⚡ GIẬT CẦN!':phase==='wait'?'Đang chờ…':'🎣 Thả câu'} warm={phase==='fight_wait'} disabled={busy||phase==='wait'} onPress={play}/>
   {fight&&<View style={s.panel}>{cast.boss&&<Text style={s.heading}>⚔️ THỬ THÁCH BOSS</Text>}<Text style={s.label}>Tiến độ kéo {cast.progress}/{cast.target}</Text><View style={s.progress}><View style={[s.fill,{width:cast.progress/cast.target*100+'%'}]}/></View><Text style={s.label}>Độ căng dây {cast.tension}%</Text><View style={s.progress}><View style={[s.fill,{width:cast.tension+'%',backgroundColor:'#f2ab76'}]}/></View><View style={[s.signal,{backgroundColor:phase==='fight_pull'?'#a6efb6':'#f29c74'}]}><Text style={s.buttonText}>{phase==='fight_pull'?'VÙNG XANH · KÉO':'VÙNG CAM · CHỜ'}</Text></View>{typeof cast.can_power==='boolean'&&<>
     <View style={s.tabs}>
-     <Button small title="Kéo mạnh · +2 nhịp" disabled={busy||phase!=='fight_pull'||!cast.can_power} onPress={()=>fightMove('power')}/>
-     <Button small title="Nhả dây · −35 căng" disabled={busy||!cast.can_slacken} onPress={()=>fightMove('slack')}/>
+     <Button small title="Kéo mạnh · +2 nhịp" disabled={busy||!fishingMoveAllowed(cast,phase,'power')} onPress={()=>fightMove('power')}/>
+     <Button small title="Nhả dây · −35 căng" disabled={busy||!fishingMoveAllowed(cast,phase,'slack')} onPress={()=>fightMove('slack')}/>
     </View>
     <Text style={s.muted}>Kéo mạnh thêm 35 điểm căng, chỉ dùng ở vùng xanh khi còn ít nhất 3 nhịp. Nhả dây một lần khi căng từ 35%.</Text>
    </>}<Text style={s.muted}>Kéo sớm tăng lực căng. 100% sẽ đứt dây.</Text></View>}
