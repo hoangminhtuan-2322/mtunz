@@ -53,3 +53,22 @@ Run synthetic tests with:
 
 Activation status: candidate code only; no private host, key, external
 destination or live scheduled logical backup has been configured.
+
+### Offline verification (phase 1)
+
+On a trusted recovery host with the corresponding private key available through
+GPG (unlock it through the local agent if required), run:
+
+    python verify_encrypted_backup.py /private/backup/example.tar.gpg --work-dir /private/work --keyring /private/recovery-gnupg
+
+This verifies successful decryption, the exact archive member names and types,
+manifest size and SHA-256, and a successful pg_restore --list. It never connects
+to a database or executes pg_restore against a target. A wrong key, corrupt file,
+unexpected archive entry or unreadable PostgreSQL archive must return nonzero.
+Plaintext is temporary on the encrypted work volume; this is not secure erasure.
+This is an integrity/readability check, not proof of a full database restore.
+Continue to perform an isolated restoration exercise with approved credentials.
+
+CI additionally exercises the actual pg_dump -> GPG -> offline verify path on
+a disposable PostgreSQL service with a synthetic key. The production schedule,
+private key custody and off-provider backup destination remain owner actions.
