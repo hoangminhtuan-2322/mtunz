@@ -9,11 +9,11 @@
 - Recovery checkpoint: backup-pre-system-protection-20261202 / br-shiny-sun-a1fncn58; ready, no compute.
 - Recovery verification: phase1-restore-verification-20261202 / br-autumn-rain-a1j2n757; ready, isolated, 51 tables; aggregate reads of users, messages, attachments and Fishing succeeded. Test compute suspended after checks.
 - Existing November snapshot and backup branches retained. New snapshot, scheduled snapshots and protected branches were rejected by the current Neon plan. No paid upgrade authorized.
-- Render workspace confirmed and read-only inspected. Live deploy dep-dc7j7a68bjmc73eeqkv0 completed on 2026-12-02 ICT at the unchanged baseline commit. This manual deploy was not triggered by phase 1. Actual service healthCheckPath is empty despite render.yaml declaring /health. Auto-deploy checksPass, Free, Singapore, one instance; no PR previews. Direct HTTP health remains unverified. No production configuration changes made.
+- Render workspace confirmed and read-only inspected. Health Check Path /health now verified in the live service configuration. Owner's configuration save triggered deployment dep-dc7k0997lnhs73c0h6b0 (service_updated), Live at the unchanged baseline commit on 2026-12-02 04:46:41 ICT. No deployment was initiated by the assistant. Auto-deploy checksPass, Free, Singapore, one instance; no PR previews. Direct HTTP response and latency remain independently unverified. No error-level logs returned in the latest one-hour query.
 
-## GitHub protection (owner action, not yet applied)
+## GitHub protection (verified active)
 
-In Settings > Rules > Rulesets, create an active branch ruleset targeting main. Prevent deletion and force pushes; require a pull request and up-to-date required checks: ui-check, web-android-parity, postgres-smoke, dependency-audit. Confirm actual check names on the candidate PR. Keep emergency recovery access with the owner; avoid requiring an unavailable second reviewer on a solo-owned project. Never bypass a failing check. Owner must review and approve each release. Do not make the scheduled retention job a mandatory PR check. The connected GitHub integration cannot administer rulesets (403).
+Owner imported and activated ruleset MTUNZ Production Protection (ID 28515067). Verified through GitHub API: active, exact refs/heads/main target, no bypass actors, deletion and non-fast-forward blocked, PR required, zero required approving reviews for the solo owner, strict required checks ui-check, web-android-parity, postgres-smoke and dependency-audit, all pinned to GitHub Actions integration 15368. GitHub reports main protected=true. The scheduled retention job is not required. Owner approval remains an operational release gate; do not merge or deploy without it. Do not attempt a destructive production operation to test protection.
 
 ## Backup policy
 
@@ -35,8 +35,7 @@ Stop further merges and identify failing release and last healthy SHA. Preserve 
 
 ## Remaining gates
 
-- Owner-configured GitHub ruleset.
-- Render live commit/configuration checked; configure and verify /health only during a separately authorized production change. Direct HTTP health verification remains outstanding.
+- GitHub ruleset and Render health path verified; direct HTTP health verification remains outstanding.
 - Private encrypted external backup destination, key custody, scheduled job and actual restore drill.
 - Neon paid features only if separately authorized; otherwise use logical backups and manual branch checkpoints within quota.
-- Earlier candidate bf367e96f1e45cc8c64c306f5f51d948c40734f8 passed all four CI checks (183 Python tests, 27 warnings). New offline verifier and encrypted archive integration require fresh candidate CI. No production changes or application-level recovery test claimed.
+- Candidate 12dcf7c65e3bf990349ce0f81b01431f9ec13db8 passed all four CI checks: 190 Python tests, 27 warnings; encrypted archive verification and isolated PostgreSQL restore passed using synthetic data. Warnings include framework deprecations (FastAPI on_event and Starlette TestClient); review separately without changing runtime in this phase. These results apply to that exact commit; recheck subsequent documentation changes. No production application-level recovery test claimed.
